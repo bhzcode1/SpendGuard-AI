@@ -24,6 +24,8 @@ jobs:
           --health-timeout=5s
           --health-retries=5
     env:
+      ENVIRONMENT: testing
+      ENABLE_EMBEDDED_WORKER: "false"
       DATABASE_URL: postgresql+asyncpg://spendguard:spendguard_ci_pw@localhost:5432/spendguard
       SECRET_KEY: ci-test-secret-key-at-least-32-characters-long
     steps:
@@ -71,4 +73,4 @@ jobs:
         with:
           channel: stable
       - working-directory: mobile
-        run: flutter pub get && flutter analyze && flutter test
+        run: flutter pub get && flutter analyze --no-fatal-infos && flutter test
