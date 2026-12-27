@@ -31,16 +31,20 @@ async def lifespan(app: FastAPI):
 
     stop_event = asyncio.Event()
     worker_task = None
-    if settings.environment != "testing":
+    if settings.environment != "testing" and settings.enable_embedded_worker:
+        logger.info("Embedded background worker enabled inside API process.")
         worker_task = asyncio.create_task(worker_loop(stop_event))
     try:
         yield
     finally:
         stop_event.set()
         if worker_task:
-            worker_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await worker_task
+            try:
+                await asyncio.wait_for(worker_task, timeout=settings.worker_shutdown_grace_seconds + 2.0)
+            except TimeoutError:
+                worker_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await worker_task
         await engine.dispose()
 
 

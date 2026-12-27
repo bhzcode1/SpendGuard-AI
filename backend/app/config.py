@@ -69,8 +69,10 @@ class Settings(BaseSettings):
     imap_allowed_hosts: str = "imap.gmail.com,outlook.office365.com,imap.mail.yahoo.com"
 
     # Worker
+    enable_embedded_worker: bool = False
     worker_poll_interval_seconds: float = 1.0
     worker_concurrency: int = 2
+    worker_shutdown_grace_seconds: float = 15.0
     job_max_attempts: int = 4
     job_lease_seconds: int = 120
 

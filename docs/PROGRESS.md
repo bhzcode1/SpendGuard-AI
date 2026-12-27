@@ -16,4 +16,20 @@
 | 12 | Continuous Optimization & Review | Done | All commits | Verified | Fixed `_AMT` regex bug, preprocessing heap (-60%), `NullPool` test isolation, React `useEffect` guard. |
 | 13 | GitHub-First Workflow | Active | pushed `origin/main` | Clean | Incremental verified commits pushed to `bhzcode1/SpendGuard-AI`. |
 | 14 | Deployment & Production Readiness | Done | pending | `compose config` ok | Multi-stage Dockerfiles, Nginx config, Docker Compose, GitHub Actions CI, `scripts/backup.sh`, docs. |
-| 15 | Final Audit & Delivery | Done | pending | Verified | Full E2E audit across backend, AI engine, web, mobile, and deployment stack. |
+| 15 | Final Audit & Delivery | Done | `72ab8c3`, `8e58fee` | Verified | Full E2E audit + live demo walkthrough + 7 polish fixes. |
+
+## Part 1 — Repository Audit, Backend Hardening & Ollama Integration
+
+### Prioritized Audit Findings (Actual Code)
+1. **Critical — Duplicate workers**: `main.py` spawned an embedded worker in every Uvicorn worker (`--workers 2`) alongside the Compose `worker` service (3+ polling loops).
+2. **Critical — Job queue fencing & infinite retry**: `jobs.py` lacked `locked_by` ownership fencing, reclaimed crashed `max_attempts` jobs infinitely back to `pending`, ignored `worker_concurrency`, and hard-cancelled in-flight jobs on shutdown.
+3. **High — Cache payload mismatch & rollback bug**: `receipt_processor.py` stored nested provenance dicts into `ExtractionCache.payload` instead of flat raw LLM JSON, and `db.rollback()` on cache `IntegrityError` could abort receipt state.
+4. **High — Insecure prod defaults**: `config.py` only validated `SECRET_KEY` in `production` (skipped `staging`), didn't check wildcard CORS/Fernet key/`DEBUG=False`/default DB password; `docker-compose.yml` defaulted `POSTGRES_PASSWORD` and exposed `postgres:5432` to `0.0.0.0`.
+5. **High — Missing Ollama provider**: `llm_adapter.py` lacked modular provider abstraction, Ollama local inference, model availability/health checks, and strict Pydantic schema validation; `pipeline.py` required `llm_api_key` even for local providers.
+6. **Medium — AI evidence grounding**: `pipeline.py` raised confidence to `0.80+` / cleared `needs_review` for ungrounded LLM outputs without verifying values against OCR text.
+7. **Medium — Query & upload performance**: `receipts.py` buffered full uploads before checking max size; `sync_deadline_notifications` had N+1 `SELECT`s; duplicate lookup scanned `limit(200)` rows instead of targeted SQL filters; PG `tsvector` GIN index was unused in `list_receipts`.
+
+### Part 1 Implementation Log
+| Step | Summary | Commit | Verification |
+|---|---|---|---|
+| 1 | Worker isolation (`ENABLE_EMBEDDED_WORKER=false`), `jobs.locked_by` Alembic migration (`b4d8e1a2c901`), fenced complete/fail, dead-letter stale lease recovery, bounded `worker_concurrency` + graceful drain | pending push | 17/17 pytest (PG16), ruff clean |
