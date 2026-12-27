@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from decimal import Decimal
 
-from sqlalchemy import delete, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -125,16 +125,29 @@ async def process_receipt_by_id(db: AsyncSession, receipt_id: uuid.UUID) -> Rece
                     )
                 )
 
-        # Multi-signal duplicate check across this user's earlier receipts only (tenant isolated)
+        # Multi-signal duplicate check via targeted SQL query (tenant isolated, avoids blind full scan)
+        dup_preds = [Receipt.file_sha256 == receipt.file_sha256]
+        if output.text_sha256:
+            dup_preds.append(Receipt.text_sha256 == output.text_sha256)
+        if receipt.invoice_number:
+            dup_preds.append(func.lower(Receipt.invoice_number) == receipt.invoice_number.strip().lower())
+        if receipt.merchant_name and receipt.purchase_date is not None:
+            dup_preds.append(
+                and_(
+                    func.lower(Receipt.merchant_name) == receipt.merchant_name.strip().lower(),
+                    Receipt.purchase_date == receipt.purchase_date,
+                )
+            )
         dup_candidates_res = await db.execute(
             select(Receipt)
             .where(
                 Receipt.user_id == receipt.user_id,
                 Receipt.id != receipt.id,
                 Receipt.deleted_at.is_(None),
+                or_(*dup_preds),
             )
             .order_by(Receipt.created_at.asc())
-            .limit(200)
+            .limit(25)
         )
         receipt.is_duplicate = False
         receipt.duplicate_of_id = None
@@ -237,8 +250,8 @@ async def _add_notification_once(
 
 
 async def sync_deadline_notifications(db: AsyncSession, user: User) -> int:
-    """Scan warranties and return deadlines for the user and emit non-duplicate reminders."""
-    from datetime import date
+    """Scan upcoming warranties and return deadlines without N+1 queries."""
+    from datetime import date, timedelta
 
     from app.models import Product
 
@@ -248,65 +261,90 @@ async def sync_deadline_notifications(db: AsyncSession, user: User) -> int:
     return_days = sorted(prefs.get("return_alert_days", [7, 2]), reverse=True)
     max_w = max(warranty_days) if warranty_days else 30
     max_r = max(return_days) if return_days else 7
+    w_cutoff = today + timedelta(days=max_w)
+    r_cutoff = today + timedelta(days=max_r)
+
+    # Single query to load all existing dedup keys (eliminates N+1 per-row SELECTs)
+    existing_keys = set(
+        (
+            await db.execute(
+                select(Notification.dedup_key).where(
+                    Notification.user_id == user.id,
+                    Notification.dedup_key.is_not(None),
+                )
+            )
+        ).scalars()
+    )
     created = 0
 
-    # Receipts with upcoming warranties
+    def _emit(kind: str, sev: str, title: str, msg: str, etype: str, eid: uuid.UUID, key: str) -> None:
+        nonlocal created
+        if key in existing_keys:
+            return
+        existing_keys.add(key)
+        db.add(
+            Notification(
+                user_id=user.id,
+                kind=kind,
+                severity=sev,
+                title=title,
+                message=msg,
+                entity_type=etype,
+                entity_id=eid,
+                dedup_key=key,
+            )
+        )
+        created += 1
+
+    # Receipts with upcoming warranties (SQL-bounded window, excludes duplicates)
     w_res = await db.execute(
         select(Receipt).where(
             Receipt.user_id == user.id,
             Receipt.deleted_at.is_(None),
+            Receipt.is_duplicate.is_(False),
             Receipt.warranty_expiry.is_not(None),
+            Receipt.warranty_expiry >= today,
+            Receipt.warranty_expiry <= w_cutoff,
         )
     )
     for r in w_res.scalars():
         days_left = (r.warranty_expiry - today).days
-        if 0 <= days_left <= max_w:
-            sev = "critical" if days_left <= 7 else "warning"
-            key = f"warranty:receipt:{r.id}:{r.warranty_expiry.isoformat()}:{'7' if days_left <= 7 else '30'}"
-            before = await db.execute(select(Notification.id).where(Notification.user_id == user.id, Notification.dedup_key == key))
-            if before.scalar_one_or_none() is None:
-                db.add(
-                    Notification(
-                        user_id=user.id,
-                        kind="warranty_expiring",
-                        severity=sev,
-                        title=f"Warranty expiring in {days_left} day{'s' if days_left != 1 else ''}",
-                        message=f"{r.merchant_name or r.original_filename} warranty ends on {r.warranty_expiry.isoformat()}.",
-                        entity_type="receipt",
-                        entity_id=r.id,
-                        dedup_key=key,
-                    )
-                )
-                created += 1
+        sev = "critical" if days_left <= 7 else "warning"
+        key = f"warranty:receipt:{r.id}:{r.warranty_expiry.isoformat()}:{'7' if days_left <= 7 else '30'}"
+        _emit(
+            "warranty_expiring",
+            sev,
+            f"Warranty expiring in {days_left} day{'s' if days_left != 1 else ''}",
+            f"{r.merchant_name or r.original_filename} warranty ends on {r.warranty_expiry.isoformat()}.",
+            "receipt",
+            r.id,
+            key,
+        )
 
     # Receipts with upcoming return deadlines
     ret_res = await db.execute(
         select(Receipt).where(
             Receipt.user_id == user.id,
             Receipt.deleted_at.is_(None),
+            Receipt.is_duplicate.is_(False),
             Receipt.return_deadline.is_not(None),
+            Receipt.return_deadline >= today,
+            Receipt.return_deadline <= r_cutoff,
         )
     )
     for r in ret_res.scalars():
         days_left = (r.return_deadline - today).days
-        if 0 <= days_left <= max_r:
-            sev = "critical" if days_left <= 2 else "warning"
-            key = f"return:receipt:{r.id}:{r.return_deadline.isoformat()}:{'2' if days_left <= 2 else '7'}"
-            before = await db.execute(select(Notification.id).where(Notification.user_id == user.id, Notification.dedup_key == key))
-            if before.scalar_one_or_none() is None:
-                db.add(
-                    Notification(
-                        user_id=user.id,
-                        kind="return_deadline",
-                        severity=sev,
-                        title=f"Return window closes in {days_left} day{'s' if days_left != 1 else ''}",
-                        message=f"Return deadline for {r.merchant_name or r.original_filename} is {r.return_deadline.isoformat()}.",
-                        entity_type="receipt",
-                        entity_id=r.id,
-                        dedup_key=key,
-                    )
-                )
-                created += 1
+        sev = "critical" if days_left <= 2 else "warning"
+        key = f"return:receipt:{r.id}:{r.return_deadline.isoformat()}:{'2' if days_left <= 2 else '7'}"
+        _emit(
+            "return_deadline",
+            sev,
+            f"Return window closes in {days_left} day{'s' if days_left != 1 else ''}",
+            f"Return deadline for {r.merchant_name or r.original_filename} is {r.return_deadline.isoformat()}.",
+            "receipt",
+            r.id,
+            key,
+        )
 
     # Products with upcoming warranties
     p_res = await db.execute(
@@ -314,28 +352,23 @@ async def sync_deadline_notifications(db: AsyncSession, user: User) -> int:
             Product.user_id == user.id,
             Product.deleted_at.is_(None),
             Product.warranty_expiry.is_not(None),
+            Product.warranty_expiry >= today,
+            Product.warranty_expiry <= w_cutoff,
         )
     )
     for p in p_res.scalars():
         days_left = (p.warranty_expiry - today).days
-        if 0 <= days_left <= max_w:
-            sev = "critical" if days_left <= 7 else "warning"
-            key = f"warranty:product:{p.id}:{p.warranty_expiry.isoformat()}:{'7' if days_left <= 7 else '30'}"
-            before = await db.execute(select(Notification.id).where(Notification.user_id == user.id, Notification.dedup_key == key))
-            if before.scalar_one_or_none() is None:
-                db.add(
-                    Notification(
-                        user_id=user.id,
-                        kind="warranty_expiring",
-                        severity=sev,
-                        title=f"{p.name} warranty ends in {days_left} day{'s' if days_left != 1 else ''}",
-                        message=f"Warranty expires on {p.warranty_expiry.isoformat()}. Keep the claim packet ready.",
-                        entity_type="product",
-                        entity_id=p.id,
-                        dedup_key=key,
-                    )
-                )
-                created += 1
+        sev = "critical" if days_left <= 7 else "warning"
+        key = f"warranty:product:{p.id}:{p.warranty_expiry.isoformat()}:{'7' if days_left <= 7 else '30'}"
+        _emit(
+            "warranty_expiring",
+            sev,
+            f"{p.name} warranty ends in {days_left} day{'s' if days_left != 1 else ''}",
+            f"Warranty expires on {p.warranty_expiry.isoformat()}. Keep the claim packet ready.",
+            "product",
+            p.id,
+            key,
+        )
 
     if created:
         await db.commit()

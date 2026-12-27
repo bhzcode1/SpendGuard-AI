@@ -146,6 +146,25 @@ async def _store_and_create_receipt(
     return await _get_user_receipt(db, user.id, receipt.id, with_items=True)
 
 
+async def _read_upload_bounded(upload: UploadFile) -> bytes:
+    """Read uploaded bytes in chunks, aborting immediately if max size is exceeded."""
+    limit = get_settings().storage_max_upload_bytes
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await upload.read(65536)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > limit:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=f"File exceeds maximum size of {limit // (1024 * 1024)} MB.",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 @router.post("", response_model=ReceiptDetailOut, status_code=status.HTTP_201_CREATED)
 async def upload_receipt(
     request: Request,
@@ -157,7 +176,7 @@ async def upload_receipt(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    raw_bytes = await file.read()
+    raw_bytes = await _read_upload_bounded(file)
     return await _store_and_create_receipt(
         db,
         user,
@@ -183,7 +202,7 @@ async def batch_upload_receipts(
         raise HTTPException(status_code=400, detail="Maximum 20 files per batch.")
     results: list[Receipt] = []
     for f in files:
-        raw = await f.read()
+        raw = await _read_upload_bounded(f)
         rec = await _store_and_create_receipt(
             db, user, raw, f.filename or "receipt",
             process_sync=not async_mode, ip=client_ip(request),
@@ -215,23 +234,39 @@ async def list_receipts(
 ):
     filters = [Receipt.user_id == user.id, Receipt.deleted_at.is_(None)]
     if q and q.strip():
-        term = f"%{q.strip()}%"
+        q_clean = q.strip()
+        term = f"%{q_clean}%"
         item_match = select(ReceiptItem.receipt_id).where(
             or_(ReceiptItem.description.ilike(term), ReceiptItem.serial_number.ilike(term))
         )
-        filters.append(
-            or_(
-                Receipt.merchant_name.ilike(term),
-                Receipt.invoice_number.ilike(term),
-                Receipt.merchant_gstin.ilike(term),
-                Receipt.serial_number.ilike(term),
-                Receipt.category.ilike(term),
-                Receipt.original_filename.ilike(term),
-                Receipt.raw_text.ilike(term),
-                Receipt.notes.ilike(term),
-                Receipt.id.in_(item_match),
+        search_clauses = [
+            Receipt.merchant_name.ilike(term),
+            Receipt.invoice_number.ilike(term),
+            Receipt.merchant_gstin.ilike(term),
+            Receipt.serial_number.ilike(term),
+            Receipt.category.ilike(term),
+            Receipt.original_filename.ilike(term),
+            Receipt.notes.ilike(term),
+            Receipt.id.in_(item_match),
+        ]
+        if db.bind and db.bind.dialect.name == "postgresql":
+            # Matches exact GIN index expression from migration a9f2c4e710b3
+            fts_expr = func.to_tsvector(
+                "english",
+                func.coalesce(Receipt.merchant_name, "")
+                + " "
+                + func.coalesce(Receipt.invoice_number, "")
+                + " "
+                + func.coalesce(Receipt.category, "")
+                + " "
+                + func.coalesce(Receipt.serial_number, "")
+                + " "
+                + func.coalesce(Receipt.raw_text, ""),
             )
-        )
+            search_clauses.append(fts_expr.op("@@")(func.plainto_tsquery("english", q_clean)))
+        else:
+            search_clauses.append(Receipt.raw_text.ilike(term))
+        filters.append(or_(*search_clauses))
     if category:
         filters.append(Receipt.category == category)
     if merchant:

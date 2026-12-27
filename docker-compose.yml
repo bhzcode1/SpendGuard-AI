@@ -1,5 +1,6 @@
 # SpendGuard AI — Production-Ready Docker Compose Stack
-# Copy backend/.env.example to .env and set strong SECRET_KEY & POSTGRES_PASSWORD before deploying.
+# REQUIRED env vars: SECRET_KEY (>=32 chars), POSTGRES_PASSWORD (strong random password).
+# Optional local AI profile: `docker compose --profile ollama up -d --build`
 
 services:
   postgres:
@@ -7,7 +8,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-spendguard}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-spendguard_dev_pw}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-spendguard}
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -16,13 +17,12 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-    ports:
-      - "127.0.0.1:5432:5432"
+    # Kept internal to Compose network; bind to loopback only if needed locally
 
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: redis-server --appendonly yes
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
     volumes:
       - redisdata:/data
     healthcheck:
@@ -31,13 +31,27 @@ services:
       timeout: 3s
       retries: 5
 
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    restart: unless-stopped
+    volumes:
+      - ollama_models:/root/.ollama
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
   migrate:
     build: ./backend
     env_file:
       - path: ./backend/.env
         required: false
     environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-spendguard}:${POSTGRES_PASSWORD:-spendguard_dev_pw}@postgres:5432/${POSTGRES_DB:-spendguard}
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      SECRET_KEY: ${SECRET_KEY:?Set a strong SECRET_KEY of at least 32 characters}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-spendguard}:${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-spendguard}
     command: ["alembic", "upgrade", "head"]
     depends_on:
       postgres:
@@ -52,10 +66,16 @@ services:
         required: false
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-production}
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-spendguard}:${POSTGRES_PASSWORD:-spendguard_dev_pw}@postgres:5432/${POSTGRES_DB:-spendguard}
+      DEBUG: "false"
+      ENABLE_EMBEDDED_WORKER: "false"
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-spendguard}:${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-spendguard}
       REDIS_URL: redis://redis:6379/0
       SECRET_KEY: ${SECRET_KEY:?Set a strong SECRET_KEY of at least 32 characters}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
       STORAGE_LOCAL_PATH: /app/storage
+      LLM_PROVIDER: ${LLM_PROVIDER:-none}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
     volumes:
       - receipt_storage:/app/storage
     depends_on:
@@ -64,7 +84,7 @@ services:
       redis:
         condition: service_healthy
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
 
   worker:
     build: ./backend
@@ -75,10 +95,17 @@ services:
         required: false
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-production}
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-spendguard}:${POSTGRES_PASSWORD:-spendguard_dev_pw}@postgres:5432/${POSTGRES_DB:-spendguard}
+      DEBUG: "false"
+      ENABLE_EMBEDDED_WORKER: "false"
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-spendguard}:${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-spendguard}
       REDIS_URL: redis://redis:6379/0
       SECRET_KEY: ${SECRET_KEY:?Set a strong SECRET_KEY of at least 32 characters}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
       STORAGE_LOCAL_PATH: /app/storage
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+      LLM_PROVIDER: ${LLM_PROVIDER:-none}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
     volumes:
       - receipt_storage:/app/storage
     depends_on:
@@ -97,3 +124,4 @@ volumes:
   pgdata:
   redisdata:
   receipt_storage:
+  ollama_models:

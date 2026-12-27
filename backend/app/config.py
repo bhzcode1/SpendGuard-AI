@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import field_validator
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -57,13 +57,21 @@ class Settings(BaseSettings):
     ocr_pdf_max_pages: int = 20
     ai_escalation_confidence_threshold: float = 0.72
 
-    # Optional Cloud LLM Escalation (Tier 2)
-    llm_provider: Literal["none", "openai_compatible", "gemini"] = "none"
+    # Tier 2 LLM Escalation (local Ollama or optional cloud OpenAI-compatible / Gemini)
+    llm_provider: Literal["none", "ollama", "openai_compatible", "gemini"] = "none"
     llm_api_key: str = ""
     llm_base_url: str = ""
     llm_model: str = ""
     llm_timeout_seconds: float = 20.0
     llm_max_retries: int = 2
+
+    # Ollama Local Inference Configuration
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_model: str = "qwen2.5:3b"
+    ollama_fallback_model: str = ""
+    ollama_keep_alive: str = "5m"
+    ollama_num_ctx: int = 4096
+    ollama_timeout_seconds: float = 45.0
 
     # Email Import Allowlist (prevents SSRF via arbitrary IMAP hosts)
     imap_allowed_hosts: str = "imap.gmail.com,outlook.office365.com,imap.mail.yahoo.com"
@@ -76,15 +84,36 @@ class Settings(BaseSettings):
     job_max_attempts: int = 4
     job_lease_seconds: int = 120
 
-    @field_validator("secret_key")
-    @classmethod
-    def validate_secret_key(cls, v: str, info) -> str:
-        env = info.data.get("environment", "development")
-        if env == "production" and (
-            len(v) < 32 or "change-me" in v.lower() or "dev-only" in v.lower()
-        ):
-            raise ValueError("SECRET_KEY must be at least 32 cryptographically random characters in production.")
-        return v
+    @model_validator(mode="after")
+    def validate_security_invariants(self) -> Settings:
+        if self.storage_encryption_key:
+            from cryptography.fernet import Fernet
+
+            try:
+                Fernet(self.storage_encryption_key.encode("utf-8"))
+            except Exception as exc:
+                raise ValueError("STORAGE_ENCRYPTION_KEY must be a valid URL-safe base64 32-byte Fernet key.") from exc
+
+        if self.environment in ("staging", "production"):
+            if (
+                len(self.secret_key) < 32
+                or "change-me" in self.secret_key.lower()
+                or "dev-only" in self.secret_key.lower()
+            ):
+                raise ValueError(
+                    "SECRET_KEY must be at least 32 cryptographically random characters in staging/production."
+                )
+            if "spendguard_dev_pw" in self.database_url:
+                raise ValueError(
+                    "DATABASE_URL must not use the default development password in staging/production."
+                )
+            if "*" in self.cors_origin_list:
+                raise ValueError(
+                    "CORS_ORIGINS must not contain wildcard '*' when credentials are enabled in staging/production."
+                )
+        if self.environment == "production" and self.debug:
+            raise ValueError("DEBUG must be false in production.")
+        return self
 
     @property
     def cors_origin_list(self) -> list[str]:
