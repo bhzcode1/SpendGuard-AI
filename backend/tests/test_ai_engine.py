@@ -250,3 +250,44 @@ def test_magic_byte_validation_and_pii_redaction():
     noisy = raw + "\nTerms and conditions apply forever\n" * 10
     compact = minimize_prompt_text(noisy)
     assert estimate_tokens(compact) < estimate_tokens(noisy)
+
+
+def test_evidence_grounding_flags_hallucinated_llm_fields():
+    from app.ai.pipeline import merge_llm_into_extraction
+    from app.config import Settings
+
+    raw_text = "Corner Cafe\nDate: 2026-11-10\nEspresso 1 180.00\nTotal: 180.00"
+    tier0 = extract_tier0(raw_text)
+    tier0.merchant_name = None
+    tier0.serial_number = None
+    tier0.warranty_months = None
+    tier0.total_amount = None
+
+    # Mix grounded value ("Corner Cafe", "180.00") with hallucinated values (serial + warranty)
+    merged = merge_llm_into_extraction(
+        tier0,
+        {
+            "merchant_name": "Corner Cafe",
+            "total_amount": "180.00",
+            "serial_number": "FAKE-SN-999999",
+            "warranty_months": 24,
+        },
+        raw_text=raw_text,
+    )
+    assert merged.provenance["merchant_name"]["evidence_snippet"] is not None
+    assert merged.provenance["merchant_name"]["confidence"] >= 0.80
+    assert merged.provenance["total_amount"]["needs_review"] is False
+    # Hallucinated fields MUST be capped at low confidence and trigger manual review
+    assert merged.provenance["serial_number"]["needs_review"] is True
+    assert merged.provenance["serial_number"]["confidence"] <= 0.50
+    assert merged.provenance["warranty_months"]["needs_review"] is True
+    assert merged.needs_review is True
+    assert merged.overall_confidence <= 0.68
+    assert any("serial number" in i["message"].lower() for i in merged.validation_issues)
+
+    # Zero-key Ollama escalation gate check
+    from app.ai.pipeline import _should_escalate_to_llm
+
+    assert _should_escalate_to_llm(Settings(llm_provider="ollama", llm_api_key="")) is True
+    assert _should_escalate_to_llm(Settings(llm_provider="openai_compatible", llm_api_key="")) is False
+    assert _should_escalate_to_llm(Settings(llm_provider="none", llm_api_key="abc")) is False

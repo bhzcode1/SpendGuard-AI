@@ -38,6 +38,7 @@ async def process_receipt_by_id(db: AsyncSession, receipt_id: uuid.UUID) -> Rece
                 select(ExtractionCache).where(
                     ExtractionCache.text_sha256 == receipt.text_sha256,
                     ExtractionCache.tier == "tier2_llm",
+                    ExtractionCache.schema_version == "v2",
                 )
             )
             c_row = c_res.scalar_one_or_none()
@@ -53,21 +54,22 @@ async def process_receipt_by_id(db: AsyncSession, receipt_id: uuid.UUID) -> Rece
             optimize=True,
         )
 
-        # Secondary cache lookup by newly computed text hash
-        if cached_llm_payload is None and output.llm_tokens_used > 0:
+        # Persist flat validated LLM payload in SAVEPOINT (never roll back outer receipt transaction)
+        if cached_llm_payload is None and output.llm_raw_payload:
             try:
-                db.add(
-                    ExtractionCache(
-                        text_sha256=output.text_sha256,
-                        schema_version="v1",
-                        tier="tier2_llm",
-                        payload=output.extraction.provenance,
-                        tokens_saved=output.llm_tokens_used,
+                async with db.begin_nested():
+                    db.add(
+                        ExtractionCache(
+                            text_sha256=output.text_sha256,
+                            schema_version="v2",
+                            tier="tier2_llm",
+                            payload=output.llm_raw_payload,
+                            tokens_saved=output.llm_tokens_used,
+                        )
                     )
-                )
-                await db.flush()
+                    await db.flush()
             except IntegrityError:
-                await db.rollback()
+                pass
 
         ext = output.extraction
         receipt.raw_text = output.raw_text
