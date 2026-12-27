@@ -380,6 +380,7 @@ async def download_receipt_file(
         headers={
             "Content-Disposition": f'{disposition}; filename="{sanitize_filename(receipt.original_filename)}"',
             "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "sandbox; default-src 'none'",
             "Cache-Control": "private, max-age=3600",
         },
     )
