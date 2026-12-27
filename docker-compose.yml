@@ -1,0 +1,99 @@
+# SpendGuard AI — Production-Ready Docker Compose Stack
+# Copy backend/.env.example to .env and set strong SECRET_KEY & POSTGRES_PASSWORD before deploying.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-spendguard}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-spendguard_dev_pw}
+      POSTGRES_DB: ${POSTGRES_DB:-spendguard}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-spendguard} -d ${POSTGRES_DB:-spendguard}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    ports:
+      - "127.0.0.1:5432:5432"
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  migrate:
+    build: ./backend
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-spendguard}:${POSTGRES_PASSWORD:-spendguard_dev_pw}@postgres:5432/${POSTGRES_DB:-spendguard}
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-spendguard}:${POSTGRES_PASSWORD:-spendguard_dev_pw}@postgres:5432/${POSTGRES_DB:-spendguard}
+      REDIS_URL: redis://redis:6379/0
+      SECRET_KEY: ${SECRET_KEY:?Set a strong SECRET_KEY of at least 32 characters}
+      STORAGE_LOCAL_PATH: /app/storage
+    volumes:
+      - receipt_storage:/app/storage
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+
+  worker:
+    build: ./backend
+    restart: unless-stopped
+    command: ["python", "-m", "app.worker"]
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-spendguard}:${POSTGRES_PASSWORD:-spendguard_dev_pw}@postgres:5432/${POSTGRES_DB:-spendguard}
+      REDIS_URL: redis://redis:6379/0
+      SECRET_KEY: ${SECRET_KEY:?Set a strong SECRET_KEY of at least 32 characters}
+      STORAGE_LOCAL_PATH: /app/storage
+    volumes:
+      - receipt_storage:/app/storage
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    build: ./web
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "8080:80"
+
+volumes:
+  pgdata:
+  redisdata:
+  receipt_storage:
