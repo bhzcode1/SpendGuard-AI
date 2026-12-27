@@ -36,3 +36,8 @@
 | 2 | Production config invariants (`staging`/`production`), hardened `docker-compose.yml` (no default DB pw, internal PG/Redis, optional `ollama` profile), stream-capped uploads, PG `tsvector` GIN search, targeted SQL duplicate query, N+1-free notifications | `f14f83f` | 17/17 pytest (PG16), compose config ok, 5 negative config checks ok |
 | 3 | Modular AI provider abstraction (`providers.py`): local `OllamaProvider` (`/api/chat`, `/api/tags`, fallback model, $0 cost), preserved OpenAI/Gemini, strict Pydantic JSON validator, per-provider circuit breaker, `/intelligence/ai-status`, `docs/OLLAMA.md` | `3e76ec8` | 24/24 pytest (PG16), ruff clean |
 | 4 | AI pipeline reliability: evidence grounding (`_find_evidence_snippet`) capping hallucinated LLM fields at `<=0.50` + `needs_review=True`, future-date guard, zero-key Ollama escalation gate, fixed `ExtractionCache` flat `v2` payload with `SAVEPOINT` | `9fda20b` | 25/25 pytest (PG16), benchmark p50 `17.3ms` / `97.0%` accuracy / `0` tokens |
+
+## Part 2 — AI Optimization, Mobile, Web & Product Intelligence
+| Step | Summary | Commit | Verification |
+|---|---|---|---|
+| 1 | Security hardening: HttpOnly `SameSite=Lax` refresh cookie (`sg_refresh`) preserving JSON contract for mobile, CSV formula-injection neutralization, strict `NotificationPrefs` schema, `sync_push` numeric/enum/date validation rejecting invalid mutations cleanly | pending push | 26/26 pytest (PG16), ruff clean |

@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -64,8 +64,30 @@ async def _issue_tokens(
     )
 
 
+REFRESH_COOKIE_NAME = "sg_refresh"
+
+
+def _set_refresh_cookie(response: Response, raw_token: str, request: Request) -> None:
+    settings = get_settings()
+    secure = settings.environment in ("staging", "production") or request.url.scheme == "https"
+    response.set_cookie(
+        key=REFRESH_COOKIE_NAME,
+        value=raw_token,
+        httponly=True,
+        samesite="lax",
+        secure=secure,
+        path=f"{settings.api_prefix}/auth",
+        max_age=settings.refresh_token_expire_days * 86400,
+    )
+
+
+def _clear_refresh_cookie(response: Response) -> None:
+    settings = get_settings()
+    response.delete_cookie(key=REFRESH_COOKIE_NAME, path=f"{settings.api_prefix}/auth")
+
+
 @router.post("/auth/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-async def register(body: RegisterRequest, request: Request, db: AsyncSession = Depends(get_db)):
+async def register(body: RegisterRequest, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
     email = body.email.lower().strip()
     existing = await db.execute(select(User.id).where(User.email == email))
     if existing.scalar_one_or_none() is not None:
@@ -83,11 +105,12 @@ async def register(body: RegisterRequest, request: Request, db: AsyncSession = D
     tokens = await _issue_tokens(db, user, "web")
     await write_audit(db, "auth.register", user_id=user.id, entity_type="user", entity_id=user.id, ip=client_ip(request))
     await db.commit()
+    _set_refresh_cookie(response, tokens.refresh_token, request)
     return tokens
 
 
 @router.post("/auth/login", response_model=TokenResponse)
-async def login(body: LoginRequest, request: Request, db: AsyncSession = Depends(get_db)):
+async def login(body: LoginRequest, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
     email = body.email.lower().strip()
     result = await db.execute(select(User).where(User.email == email))
     user = result.scalar_one_or_none()
@@ -105,15 +128,20 @@ async def login(body: LoginRequest, request: Request, db: AsyncSession = Depends
         ip=client_ip(request), metadata={"device": body.device_name},
     )
     await db.commit()
+    _set_refresh_cookie(response, tokens.refresh_token, request)
     return tokens
 
 
 @router.post("/auth/refresh", response_model=TokenResponse)
-async def refresh(body: RefreshRequest, request: Request, db: AsyncSession = Depends(get_db)):
-    hashed = hash_token(body.refresh_token)
+async def refresh(body: RefreshRequest, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
+    raw_token = body.refresh_token or request.cookies.get(REFRESH_COOKIE_NAME)
+    if not raw_token:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token missing.")
+    hashed = hash_token(raw_token)
     res = await db.execute(select(RefreshToken).where(RefreshToken.token_hash == hashed))
     token_row = res.scalar_one_or_none()
     if token_row is None:
+        _clear_refresh_cookie(response)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token.")
 
     now = datetime.now(UTC)
@@ -130,9 +158,11 @@ async def refresh(body: RefreshRequest, request: Request, db: AsyncSession = Dep
             ip=client_ip(request), metadata={"family_id": str(token_row.family_id)},
         )
         await db.commit()
+        _clear_refresh_cookie(response)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token already used; session revoked.")
 
     if exp <= now:
+        _clear_refresh_cookie(response)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token expired.")
 
     user_res = await db.execute(select(User).where(User.id == token_row.user_id, User.is_active.is_(True)))
@@ -143,6 +173,7 @@ async def refresh(body: RefreshRequest, request: Request, db: AsyncSession = Dep
     token_row.revoked_at = now
     new_tokens = await _issue_tokens(db, user, body.device_name, family_id=token_row.family_id)
     await db.commit()
+    _set_refresh_cookie(response, new_tokens.refresh_token, request)
     return new_tokens
 
 
@@ -150,14 +181,16 @@ async def refresh(body: RefreshRequest, request: Request, db: AsyncSession = Dep
 async def logout(
     body: LogoutRequest,
     request: Request,
+    response: Response,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     now = datetime.now(UTC)
-    if body.refresh_token:
+    raw_token = body.refresh_token or request.cookies.get(REFRESH_COOKIE_NAME)
+    if raw_token:
         await db.execute(
             update(RefreshToken)
-            .where(RefreshToken.token_hash == hash_token(body.refresh_token), RefreshToken.user_id == user.id)
+            .where(RefreshToken.token_hash == hash_token(raw_token), RefreshToken.user_id == user.id)
             .values(revoked_at=now)
         )
     else:
@@ -168,6 +201,7 @@ async def logout(
         )
     await write_audit(db, "auth.logout", user_id=user.id, ip=client_ip(request))
     await db.commit()
+    _clear_refresh_cookie(response)
 
 
 @router.get("/account/me", response_model=UserOut)
@@ -189,9 +223,7 @@ async def update_me(
     if body.locale is not None:
         user.locale = body.locale
     if body.notification_prefs is not None:
-        merged = dict(user.notification_prefs or {})
-        merged.update(body.notification_prefs)
-        user.notification_prefs = merged
+        user.notification_prefs = body.notification_prefs.model_dump()
     await write_audit(db, "account.update", user_id=user.id, ip=client_ip(request))
     await db.commit()
     await db.refresh(user)

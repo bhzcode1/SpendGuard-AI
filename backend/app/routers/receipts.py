@@ -304,6 +304,16 @@ async def list_receipts(
     return PaginatedReceiptsOut(items=items, total=total, page=page, page_size=page_size)
 
 
+def _csv_safe(value: object) -> str:
+    """Prevent CSV formula injection in Excel/Google Sheets exports."""
+    if value is None:
+        return ""
+    text = str(value)
+    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + text
+    return text
+
+
 @router.get("/export/csv")
 async def export_receipts_csv(
     user: User = Depends(get_current_user),
@@ -323,18 +333,21 @@ async def export_receipts_csv(
     ])
     for r in res.scalars():
         writer.writerow([
-            str(r.id), r.purchase_date or "", r.merchant_name or "", r.merchant_gstin or "",
-            r.invoice_number or "", r.category, r.doc_type, r.currency,
+            str(r.id), r.purchase_date or "", _csv_safe(r.merchant_name), _csv_safe(r.merchant_gstin),
+            _csv_safe(r.invoice_number), _csv_safe(r.category), _csv_safe(r.doc_type), _csv_safe(r.currency),
             r.subtotal or "", r.cgst_amount or "", r.sgst_amount or "", r.igst_amount or "",
-            r.tax_total or "", r.total_amount or "", r.payment_method or "",
-            r.serial_number or "", r.warranty_expiry or "", r.return_deadline or "",
+            r.tax_total or "", r.total_amount or "", _csv_safe(r.payment_method),
+            _csv_safe(r.serial_number), r.warranty_expiry or "", r.return_deadline or "",
             "yes" if r.is_verified else "no",
         ])
     buf.seek(0)
     return StreamingResponse(
         iter([buf.getvalue()]),
-        media_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="spendguard-receipts.csv"'},
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": 'attachment; filename="spendguard-receipts.csv"',
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 

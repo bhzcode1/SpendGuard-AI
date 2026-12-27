@@ -90,8 +90,25 @@ def _coerce_value(key: str, val: Any) -> Any:
     if key in ("purchase_date", "warranty_expiry", "return_deadline"):
         return date.fromisoformat(str(val)[:10])
     if key in ("subtotal", "tax_total", "total_amount", "purchase_price"):
-        return Decimal(str(val))
-    return val
+        d = Decimal(str(val))
+        if d < 0 or d > Decimal("999999999.99"):
+            raise ValueError(f"Invalid amount for {key}")
+        return d.quantize(Decimal("0.01"))
+    if key == "warranty_months":
+        n = int(val)
+        if not (0 <= n <= 240):
+            raise ValueError("Invalid warranty_months")
+        return n
+    if key == "status" and val not in ("active", "in_repair", "sold", "replaced", "discarded"):
+        raise ValueError("Invalid product status")
+    if key == "currency":
+        s = str(val).strip().upper()
+        if len(s) != 3 or not s.isalpha():
+            raise ValueError("Invalid currency")
+        return s
+    if key == "is_verified":
+        return bool(val)
+    return str(val)[:2000] if isinstance(val, str) else val
 
 
 @router.get("/pull")
@@ -176,9 +193,13 @@ async def sync_push(
             if m.operation == "delete":
                 rec.deleted_at = datetime.now(UTC)
             else:
-                for k, v in m.payload.items():
-                    if k in _RECEIPT_MUTABLE:
-                        setattr(rec, k, _coerce_value(k, v))
+                try:
+                    for k, v in m.payload.items():
+                        if k in _RECEIPT_MUTABLE:
+                            setattr(rec, k, _coerce_value(k, v))
+                except (ValueError, ArithmeticError) as exc:
+                    rejected.append({"client_mutation_id": m.client_mutation_id, "reason": str(exc)})
+                    continue
             rec.sync_version += 1
             applied.append(m.client_mutation_id)
 

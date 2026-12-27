@@ -32,12 +32,24 @@ class LoginRequest(BaseModel):
 
 
 class RefreshRequest(BaseModel):
-    refresh_token: str = Field(min_length=20)
+    refresh_token: str | None = Field(default=None, min_length=20)
     device_name: str = Field(default="web", max_length=120)
 
 
 class LogoutRequest(BaseModel):
     refresh_token: str | None = None
+
+
+class NotificationPrefs(BaseModel):
+    warranty_alert_days: list[int] = Field(default_factory=lambda: [30, 7], max_length=6)
+    return_alert_days: list[int] = Field(default_factory=lambda: [7, 2], max_length=6)
+    duplicate_alerts: bool = True
+    processing_alerts: bool = True
+
+    @field_validator("warranty_alert_days", "return_alert_days")
+    @classmethod
+    def validate_alert_days(cls, values: list[int]) -> list[int]:
+        return sorted({d for d in values if 1 <= d <= 365}, reverse=True)
 
 
 class UserOut(BaseModel):
@@ -64,7 +76,7 @@ class UserUpdateRequest(BaseModel):
     full_name: str | None = Field(default=None, min_length=1, max_length=150)
     default_currency: str | None = Field(default=None, min_length=3, max_length=3)
     locale: str | None = Field(default=None, max_length=16)
-    notification_prefs: dict[str, Any] | None = None
+    notification_prefs: NotificationPrefs | None = None
 
 
 class PasswordChangeRequest(BaseModel):

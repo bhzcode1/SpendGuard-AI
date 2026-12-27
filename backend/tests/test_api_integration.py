@@ -284,3 +284,56 @@ async def test_full_e2e_lifecycle_intelligence_sync_and_tenant_isolation(client:
     # 11. Secure deletion erases both users cleanly
     assert (await client.delete("/api/v1/account/me", headers=ha)).status_code == 204
     assert (await client.delete("/api/v1/account/me", headers=hb)).status_code == 204
+
+
+@pytest.mark.asyncio
+async def test_security_cookie_csv_and_sync_validation(client: AsyncClient):
+    user = await _register(client, "sec")
+    hdr = _auth_hdr(user["access_token"])
+
+    # HttpOnly refresh cookie was set on register & works with empty body
+    set_cookie = client.cookies.get("sg_refresh")
+    assert set_cookie is not None
+    r_ref = await client.post("/api/v1/auth/refresh", json={"device_name": "web"})
+    assert r_ref.status_code == 200
+    hdr = _auth_hdr(r_ref.json()["access_token"])
+
+    # CSV formula injection neutralization
+    up = await client.post(
+        "/api/v1/receipts",
+        headers=hdr,
+        files={"file": ("formula.txt", b"Test Store\nDate: 2026-12-01\nTotal: 100.00\n", "text/plain")},
+    )
+    assert up.status_code == 201
+    rid = up.json()["id"]
+    await client.patch(f"/api/v1/receipts/{rid}", headers=hdr, json={"merchant_name": "=CMD|'/C calc'!A0"})
+    csv_out = (await client.get("/api/v1/receipts/export/csv", headers=hdr)).text
+    assert "'=CMD" in csv_out
+
+    # Negative amount pushed via offline sync MUST be rejected cleanly, not crash or persist
+    push_bad = (
+        await client.post(
+            "/api/v1/sync/push",
+            headers=hdr,
+            json={
+                "mutations": [
+                    {
+                        "client_mutation_id": "bad-neg",
+                        "entity_type": "receipt",
+                        "entity_id": rid,
+                        "operation": "upsert",
+                        "payload": {"total_amount": "-500.00"},
+                    }
+                ]
+            },
+        )
+    ).json()
+    assert any(x["client_mutation_id"] == "bad-neg" for x in push_bad["rejected"])
+
+    # Logout clears cookie & revokes token
+    out = await client.post("/api/v1/auth/logout", headers=hdr, json={})
+    assert out.status_code == 204
+
+    # Cleanup
+    fresh = await client.post("/api/v1/auth/login", json={"email": user["user"]["email"], "password": "StrongPassword!123"})
+    await client.delete("/api/v1/account/me", headers=_auth_hdr(fresh.json()["access_token"]))
