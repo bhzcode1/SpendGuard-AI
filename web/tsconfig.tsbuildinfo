@@ -1,0 +1,1 @@
+{"root":["./src/App.tsx","./src/api.test.ts","./src/api.ts","./src/main.tsx","./src/offline.ts","./src/types.ts","./src/components/Charts.tsx","./src/views/AuthView.tsx","./src/views/IntelligenceView.tsx","./src/views/ProductsView.tsx","./src/views/ReceiptDetailView.tsx","./src/views/SettingsView.tsx","./src/views/UploadView.tsx"],"version":"5.9.3"}
