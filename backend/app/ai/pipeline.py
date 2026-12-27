@@ -340,10 +340,18 @@ async def run_document_pipeline(
     enrich_provenance_metadata(extraction, source_document)
     elapsed_ms = int((time.perf_counter() - t0) * 1000)
     suffix = "+llm_cache" if cache_hit else (f"+{llm_provider}" if llm_raw_payload and llm_provider else "")
+    method = ocr_res.method + suffix
+    from app.observability import metrics
+
+    metrics.record_pipeline_run(
+        method=method,
+        latency_ms=float(elapsed_ms),
+        cache_hit=cache_hit,
+    )
     return PipelineOutput(
         raw_text=ocr_res.text,
         text_sha256=text_hash,
-        processing_method=ocr_res.method + suffix,
+        processing_method=method,
         processing_ms=elapsed_ms,
         page_count=ocr_res.page_count,
         ocr_confidence=ocr_res.mean_confidence,

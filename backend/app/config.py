@@ -84,6 +84,11 @@ class Settings(BaseSettings):
     job_max_attempts: int = 4
     job_lease_seconds: int = 120
 
+    # Observability
+    log_level: str = "INFO"
+    log_format: Literal["json", "console"] = "json"
+    metrics_token: str = ""
+
     @model_validator(mode="after")
     def validate_security_invariants(self) -> Settings:
         if self.storage_encryption_key:

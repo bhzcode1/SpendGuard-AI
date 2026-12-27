@@ -6,20 +6,71 @@ import time
 import uuid
 from collections import defaultdict, deque
 
+import structlog
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.config import get_settings
+from app.observability import get_logger, metrics, parse_or_create_traceparent
+
+logger = get_logger("spendguard.http")
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next) -> Response:
-        req_id = request.headers.get("x-request-id") or uuid.uuid4().hex
+        req_id = (request.headers.get("x-request-id") or "").strip()[:128] or uuid.uuid4().hex
+        trace_id, span_id, traceparent = parse_or_create_traceparent(request.headers.get("traceparent"))
+        structlog.contextvars.clear_contextvars()
+        structlog.contextvars.bind_contextvars(
+            request_id=req_id,
+            trace_id=trace_id,
+            span_id=span_id,
+        )
         start = time.perf_counter()
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception:
+            elapsed_ms = (time.perf_counter() - start) * 1000.0
+            metrics.record_http_request(
+                method=request.method,
+                path=request.url.path,
+                status_code=500,
+                latency_ms=elapsed_ms,
+            )
+            logger.exception(
+                "http_request_failed",
+                method=request.method,
+                path=request.url.path,
+                status_code=500,
+                latency_ms=round(elapsed_ms, 2),
+            )
+            structlog.contextvars.clear_contextvars()
+            raise
+
         elapsed_ms = (time.perf_counter() - start) * 1000.0
+        metrics.record_http_request(
+            method=request.method,
+            path=request.url.path,
+            status_code=response.status_code,
+            latency_ms=elapsed_ms,
+        )
+        if request.url.path not in ("/health", "/metrics"):
+            log_fn = (
+                logger.error
+                if response.status_code >= 500
+                else (logger.warning if response.status_code >= 400 else logger.info)
+            )
+            log_fn(
+                "http_request",
+                method=request.method,
+                path=request.url.path,
+                status_code=response.status_code,
+                latency_ms=round(elapsed_ms, 2),
+            )
+
         response.headers["X-Request-ID"] = req_id
+        response.headers["traceparent"] = traceparent
         response.headers["X-Response-Time-Ms"] = f"{elapsed_ms:.1f}"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
@@ -31,6 +82,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         )
         if request.url.scheme == "https":
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        structlog.contextvars.clear_contextvars()
         return response
 
 
@@ -67,7 +119,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if settings.environment == "testing":
             return await call_next(request)
         path = request.url.path
-        if path in ("/health", "/health/ready", "/docs", "/redoc", "/openapi.json"):
+        if path in ("/health", "/health/ready", "/metrics", "/docs", "/redoc", "/openapi.json"):
             return await call_next(request)
         ip = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip() or (
             request.client.host if request.client else "unknown"

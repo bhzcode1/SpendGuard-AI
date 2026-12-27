@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.database import AsyncSessionLocal
 from app.models import Job
+from app.observability import metrics
 
 logger = logging.getLogger("spendguard.jobs")
 
@@ -113,6 +114,8 @@ async def recover_stale_jobs(db: AsyncSession) -> tuple[int, int]:
     requeued = int(requeue_res.rowcount or 0)
     dead = int(dead_res.rowcount or 0)
     if requeued or dead:
+        metrics.record_job_event("recovered", requeued)
+        metrics.record_job_event("dead_lettered", dead)
         logger.warning("Recovered stale jobs: requeued=%d dead=%d", requeued, dead)
     return requeued, dead
 
@@ -142,6 +145,7 @@ async def claim_next_job(db: AsyncSession, worker_id: str | None = None) -> Job 
     job.updated_at = now
     await db.commit()
     await db.refresh(job)
+    metrics.record_job_event("claimed")
     return job
 
 
@@ -154,7 +158,10 @@ async def complete_job(db: AsyncSession, job_id: uuid.UUID, worker_id: str) -> b
         .values(status="done", locked_at=None, locked_by=None, last_error=None, updated_at=now)
     )
     await db.commit()
-    return (res.rowcount or 0) == 1
+    ok = (res.rowcount or 0) == 1
+    if ok:
+        metrics.record_job_event("completed")
+    return ok
 
 
 async def fail_job(
@@ -184,6 +191,7 @@ async def fail_job(
         db_job.run_after = now + timedelta(seconds=delay)
     new_status = db_job.status
     await db.commit()
+    metrics.record_job_event("dead_lettered" if new_status == "dead" else "retried")
     return new_status
 
 

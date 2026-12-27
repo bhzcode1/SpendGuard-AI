@@ -111,8 +111,11 @@ async def escalate_to_llm(
     if provider is None:
         return LLMResponse(data=None)
 
+    from app.observability import metrics
+
     breaker = get_breaker(provider.name)
     if not breaker.allow():
+        metrics.record_llm_call(provider=provider.name, outcome="circuit_open")
         return LLMResponse(
             data=None,
             provider=provider.name,
@@ -127,6 +130,7 @@ async def escalate_to_llm(
     existing_task = _inflight.get(flight_key)
     if existing_task is not None:
         shared = await asyncio.shield(existing_task)
+        metrics.record_llm_call(provider=provider.name, outcome="coalesced", coalesced=True)
         return LLMResponse(
             data=dict(shared.data) if shared.data else None,
             tokens_used=0,  # Already billed/counted on the leader call
@@ -146,8 +150,20 @@ async def escalate_to_llm(
         )
         if result.data is not None:
             breaker.record_success()
+            metrics.record_llm_call(
+                provider=result.provider,
+                outcome="success",
+                tokens=result.tokens_used,
+                cost_usd=result.cost_usd,
+            )
         else:
             breaker.record_failure()
+            metrics.record_llm_call(
+                provider=result.provider,
+                outcome="error",
+                tokens=result.tokens_used,
+                cost_usd=result.cost_usd,
+            )
         return LLMResponse(
             data=result.data,
             tokens_used=result.tokens_used,
