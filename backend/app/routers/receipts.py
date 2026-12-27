@@ -85,7 +85,7 @@ async def _store_and_create_receipt(
     settings = get_settings()
     if len(raw_bytes) > settings.storage_max_upload_bytes:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=f"File exceeds maximum size of {settings.storage_max_upload_bytes // (1024 * 1024)} MB.",
         )
 
@@ -123,16 +123,38 @@ async def _store_and_create_receipt(
         doc_type=doc_type,
         currency=user.default_currency,
     )
-    db.add(receipt)
-    await db.flush()
+    from sqlalchemy.exc import IntegrityError
+
+    try:
+        async with db.begin_nested():
+            db.add(receipt)
+            await db.flush()
+    except IntegrityError:
+        # Concurrent duplicate upload with same idempotency_key — clean orphan blob & return winner
+        get_storage().delete(storage_key)
+        if idempotency_key:
+            existing_res = await db.execute(
+                select(Receipt)
+                .options(selectinload(Receipt.items))
+                .where(Receipt.user_id == user.id, Receipt.idempotency_key == idempotency_key, Receipt.deleted_at.is_(None))
+            )
+            existing = existing_res.scalar_one_or_none()
+            if existing is not None:
+                return existing
+        raise
+
     await write_audit(
         db, "receipt.uploaded", user_id=user.id, entity_type="receipt", entity_id=receipt.id,
         ip=ip, metadata={"mime_type": mime_type, "size": len(raw_bytes)},
     )
 
     if process_sync:
+        import contextlib
+
         await db.commit()
-        await process_receipt_by_id(db, receipt.id)
+        # process_receipt_by_id already persisted status="failed", error_message, and needs_review=True
+        with contextlib.suppress(Exception):
+            await process_receipt_by_id(db, receipt.id)
     else:
         await enqueue_job(
             db,
@@ -158,7 +180,7 @@ async def _read_upload_bounded(upload: UploadFile) -> bytes:
         total += len(chunk)
         if total > limit:
             raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                 detail=f"File exceeds maximum size of {limit // (1024 * 1024)} MB.",
             )
         chunks.append(chunk)

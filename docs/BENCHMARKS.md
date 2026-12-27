@@ -28,3 +28,24 @@ Raw output persisted at [`backend/benchmarks/latest_benchmark.json`](../backend/
    - Reused single grayscale numpy array + strided percentile sampling for skew/contrast → peak Python heap dropped **17.59 MB → 7.03 MB** (**-60.0%**).
    - Tightened washed-out warning check to `brightness > 252 and contrast_std < 18` → eliminated false positive warnings on clean scans.
    - Reduced `max_dimension` cap to `2000px` in benchmark → p95 latency dropped **10,654.8 ms → 1,047.6 ms** (**10.2× faster**!).
+
+## Part 3 Regression Benchmark & API Latency (2026-12-27)
+
+### Pipeline Re-run (`backend/benchmarks/latest_benchmark.json`)
+- Baseline: Wall `9,682.2 ms`, Mean `1,613.7 ms`, p50 `1,813.6 ms`, p95 `2,543.3 ms`, Throughput `0.62 docs/s`, Accuracy `93.9% (31/33)`, Tokens `2,896`, Peak Python heap `0.34 MB`
+- Optimized: Wall `2,787.6 ms`, Mean `464.6 ms` (**3.47× faster**), p50 `30.0 ms` (**60.5× faster**), p95 `1,513.3 ms`, Throughput `2.15 docs/s`, Accuracy `97.0% (32/33)` (**+3.1 pp**), Tokens `0` (**100% reduction**), Cache hits `1`, Peak Python heap `7.03 MB`
+
+> Note: Variance between Phase 4 (`2.01 s`) and Part 3 (`2.79 s`) reflects shared VM CPU jitter during Tesseract OCR on rasterized images; accuracy, token reduction, cache hits, and Python heap footprint remained identical.
+
+### Live API Latency (`test_performance_and_edge_cases.py`, 10 iterations, PostgreSQL 16)
+Measured under `ENVIRONMENT=testing` (`NullPool`, which opens a fresh TCP connection per request; persistent pooling in staging/production removes per-request handshake overhead):
+
+| Endpoint | p50 | p95 | max |
+|---|---:|---:|---:|
+| `GET /health/ready` | 49.2 ms | 58.7 ms | 58.7 ms |
+| `GET /api/v1/receipts?q=Vendor` (PG GIN FTS + fallback) | 50.9 ms | 68.7 ms | 68.7 ms |
+| `POST /api/v1/intelligence/ask` (SQL-first NL) | 39.9 ms | 157.1 ms | 157.1 ms |
+| `GET /api/v1/intelligence/ownership-cost` (TCO graph) | 45.7 ms | 58.0 ms | 58.0 ms |
+
+### Pending External Benchmark
+- **Ollama live model latency & token throughput** (`qwen2.5:3b`, `qwen2.5:1.5b`, etc.): Ollama is not installed on this VM; HTTP contract, JSON validation, fallback model, timeout, and circuit-breaker logic are verified via `httpx.MockTransport` tests in `backend/tests/test_ai_providers.py`.

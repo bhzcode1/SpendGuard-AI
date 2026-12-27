@@ -151,9 +151,18 @@ def extract_text_from_document(
         )
 
     if mime_type == "application/pdf":
-        reader = PdfReader(io.BytesIO(data))
-        page_count = len(reader.pages)
         warnings: list[str] = []
+        try:
+            reader = PdfReader(io.BytesIO(data))
+            page_count = len(reader.pages)
+        except Exception as exc:
+            return OCRResult(
+                text="",
+                method="pdf_error",
+                page_count=0,
+                mean_confidence=0.0,
+                warnings=[f"PDF appears corrupted or unreadable ({type(exc).__name__}); manual entry required."],
+            )
         if page_count > max_pages:
             warnings.append(f"PDF has {page_count} pages; processed first {max_pages} pages.")
         pages_to_read = min(page_count, max_pages)
@@ -177,7 +186,17 @@ def extract_text_from_document(
 
         # Fallback: rasterize scanned PDF and run Tesseract OCR
         dpi = 200 if optimize_images else 300
-        images = _rasterize_pdf_pages(data, dpi=dpi, max_pages=max_pages)
+        try:
+            images = _rasterize_pdf_pages(data, dpi=dpi, max_pages=max_pages)
+        except Exception as exc:
+            warnings.append(f"Scanned PDF rasterization failed ({type(exc).__name__}); manual review required.")
+            return OCRResult(
+                text="",
+                method="pdf_ocr_error",
+                page_count=page_count,
+                mean_confidence=0.0,
+                warnings=list(dict.fromkeys(warnings)),
+            )
         texts: list[str] = []
         confs: list[float] = []
         for im in images:
@@ -200,7 +219,18 @@ def extract_text_from_document(
         )
 
     # Image documents (JPG, PNG, WEBP, TIFF)
-    with Image.open(io.BytesIO(data)) as raw_img:
+    try:
+        raw_img_ctx = Image.open(io.BytesIO(data))
+        raw_img_ctx.load()
+    except Exception as exc:
+        return OCRResult(
+            text="",
+            method="image_error",
+            page_count=0,
+            mean_confidence=0.0,
+            warnings=[f"Image file appears corrupted or truncated ({type(exc).__name__}); manual entry required."],
+        )
+    with raw_img_ctx as raw_img:
         warnings = []
         if optimize_images:
             prep = preprocess_receipt_image(raw_img, max_dimension=max_dimension, deskew=True)

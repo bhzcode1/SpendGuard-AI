@@ -2,11 +2,11 @@
   "baseline": {
     "mode": "baseline",
     "documents": 6,
-    "total_wall_ms": 9801.9,
-    "mean_latency_ms": 1633.6,
-    "p50_latency_ms": 1998.3,
-    "p95_latency_ms": 2170.2,
-    "throughput_docs_per_sec": 0.61,
+    "total_wall_ms": 9682.2,
+    "mean_latency_ms": 1613.7,
+    "p50_latency_ms": 1813.6,
+    "p95_latency_ms": 2543.3,
+    "throughput_docs_per_sec": 0.62,
     "field_exact_match_pct": 93.9,
     "field_hits": "31/33",
     "total_tokens": 2896,
@@ -18,11 +18,11 @@
   "optimized": {
     "mode": "optimized",
     "documents": 6,
-    "total_wall_ms": 1967.9,
-    "mean_latency_ms": 328.0,
-    "p50_latency_ms": 17.3,
-    "p95_latency_ms": 1026.2,
-    "throughput_docs_per_sec": 3.05,
+    "total_wall_ms": 2787.6,
+    "mean_latency_ms": 464.6,
+    "p50_latency_ms": 30.0,
+    "p95_latency_ms": 1513.3,
+    "throughput_docs_per_sec": 2.15,
     "field_exact_match_pct": 97.0,
     "field_hits": "32/33",
     "total_tokens": 0,
@@ -32,7 +32,7 @@
     "peak_python_mem_mb": 7.03
   },
   "comparison": {
-    "latency_speedup_x": 4.98,
+    "latency_speedup_x": 3.47,
     "accuracy_delta_pct": 3.1,
     "token_reduction_pct": 100.0,
     "memory_reduction_pct": -1967.6
