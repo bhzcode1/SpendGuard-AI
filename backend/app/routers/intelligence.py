@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.llm_adapter import check_ai_provider_health
 from app.database import get_db
 from app.deps import get_current_user
 from app.models import Product, Receipt, User
@@ -18,6 +19,12 @@ from app.schemas import IntelligenceQueryRequest, IntelligenceQueryResponse
 from app.services.intelligence import answer_purchase_question
 
 router = APIRouter(prefix="/intelligence", tags=["intelligence"])
+
+
+@router.get("/ai-status")
+async def get_ai_status(user: User = Depends(get_current_user)) -> dict[str, Any]:
+    _ = user
+    return await check_ai_provider_health()
 
 
 @router.post("/ask", response_model=IntelligenceQueryResponse)

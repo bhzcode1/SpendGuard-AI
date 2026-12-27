@@ -33,4 +33,5 @@
 | Step | Summary | Commit | Verification |
 |---|---|---|---|
 | 1 | Worker isolation (`ENABLE_EMBEDDED_WORKER=false`), `jobs.locked_by` Alembic migration (`b4d8e1a2c901`), fenced complete/fail, dead-letter stale lease recovery, bounded `worker_concurrency` + graceful drain | `fed36a8` | 17/17 pytest (PG16), ruff clean |
-| 2 | Production config invariants (`staging`/`production`), hardened `docker-compose.yml` (no default DB pw, internal PG/Redis, optional `ollama` profile), stream-capped uploads, PG `tsvector` GIN search, targeted SQL duplicate query, N+1-free notifications | pending push | 17/17 pytest (PG16), compose config ok, 5 negative config checks ok |
+| 2 | Production config invariants (`staging`/`production`), hardened `docker-compose.yml` (no default DB pw, internal PG/Redis, optional `ollama` profile), stream-capped uploads, PG `tsvector` GIN search, targeted SQL duplicate query, N+1-free notifications | `f14f83f` | 17/17 pytest (PG16), compose config ok, 5 negative config checks ok |
+| 3 | Modular AI provider abstraction (`providers.py`): local `OllamaProvider` (`/api/chat`, `/api/tags`, fallback model, $0 cost), preserved OpenAI/Gemini, strict Pydantic JSON validator, per-provider circuit breaker, `/intelligence/ai-status`, `docs/OLLAMA.md` | pending push | 24/24 pytest (PG16), ruff clean |
