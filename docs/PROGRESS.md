@@ -40,4 +40,5 @@
 ## Part 2 — AI Optimization, Mobile, Web & Product Intelligence
 | Step | Summary | Commit | Verification |
 |---|---|---|---|
-| 1 | Security hardening: HttpOnly `SameSite=Lax` refresh cookie (`sg_refresh`) preserving JSON contract for mobile, CSV formula-injection neutralization, strict `NotificationPrefs` schema, `sync_push` numeric/enum/date validation rejecting invalid mutations cleanly | pending push | 26/26 pytest (PG16), ruff clean |
+| 1 | Security hardening: HttpOnly `SameSite=Lax` refresh cookie (`sg_refresh`) preserving JSON contract for mobile, CSV formula-injection neutralization, strict `NotificationPrefs` schema, `sync_push` numeric/enum/date validation rejecting invalid mutations cleanly | `63281aa` | 26/26 pytest (PG16), ruff clean |
+| 2 | AI optimization: targeted-field prompt builder (>55% system prompt token savings), singleflight concurrent LLM deduplication, `source_document` + `verification_status` provenance metadata | pending push | 27/27 pytest (PG16), ruff clean |

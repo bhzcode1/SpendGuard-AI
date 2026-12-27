@@ -51,6 +51,7 @@ async def process_receipt_by_id(db: AsyncSession, receipt_id: uuid.UUID) -> Rece
             receipt.mime_type,
             default_currency=default_currency,
             cached_llm_payload=cached_llm_payload,
+            source_document=f"{receipt.original_filename} ({receipt.file_sha256[:12]})",
             optimize=True,
         )
 

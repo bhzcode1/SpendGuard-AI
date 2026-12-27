@@ -205,3 +205,56 @@ async def test_circuit_breaker_and_ai_status_endpoint(monkeypatch):
         assert st.status_code == 200
         assert "tier0_deterministic" in st.json() and "tier2_provider" in st.json()
         await ac.delete("/api/v1/account/me", headers=hdr)
+
+
+@pytest.mark.asyncio
+async def test_targeted_prompt_token_savings_and_singleflight(monkeypatch):
+    import asyncio
+
+    from app.ai.extractor import extract_tier0
+    from app.ai.llm_adapter import estimate_tokens
+    from app.ai.pipeline import compute_missing_fields, enrich_provenance_metadata
+    from app.ai.providers import SYSTEM_PROMPT, ProviderResult, build_extraction_prompt
+
+    full_tok = estimate_tokens(SYSTEM_PROMPT)
+    targeted_prompt = build_extraction_prompt(["invoice_number", "total_amount"])
+    targeted_tok = estimate_tokens(targeted_prompt)
+    assert targeted_tok < full_tok * 0.45  # >55% prompt-token reduction when asking only for missing fields
+
+    # Singleflight coalesces 2 concurrent identical LLM requests into 1 underlying provider call
+    call_count = 0
+
+    class FakeProvider:
+        name = "fake_local"
+
+        async def extract(self, compact_text: str, input_tokens_est: int, *, missing_fields=None):
+            nonlocal call_count
+            call_count += 1
+            await asyncio.sleep(0.05)
+            return ProviderResult(
+                data={"merchant_name": "Croma", "total_amount": "500.00"},
+                provider="fake_local",
+                model="fake-3b",
+                tokens_used=120,
+                latency_ms=50,
+                cost_usd=0.0,
+            )
+
+    monkeypatch.setattr("app.ai.llm_adapter.get_llm_provider", lambda: FakeProvider())
+    r1, r2 = await asyncio.gather(
+        escalate_to_llm("Croma Total 500.00", missing_fields=["merchant_name"]),
+        escalate_to_llm("Croma Total 500.00", missing_fields=["merchant_name"]),
+    )
+    assert call_count == 1
+    assert r1.data == r2.data
+    assert r1.coalesced != r2.coalesced
+    assert r1.tokens_used + r2.tokens_used == 120
+
+    # Verify rich provenance metadata (source_document + verification_status)
+    ext = extract_tier0("Croma\nInvoice No: CRM-1\nDate: 2026-11-01\nGrand Total: 500.00")
+    missing = compute_missing_fields(ext)
+    assert "total_amount" not in missing
+    assert "warranty_months" in missing
+    enrich_provenance_metadata(ext, "croma.pdf (abc123def456)")
+    assert ext.provenance["total_amount"]["source_document"] == "croma.pdf (abc123def456)"
+    assert ext.provenance["total_amount"]["verification_status"] == "extracted"

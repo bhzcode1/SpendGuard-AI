@@ -31,6 +31,14 @@ SYSTEM_PROMPT = (
     "category,payment_method,serial_number,warranty_months,return_window_days."
 )
 
+
+def build_extraction_prompt(missing_fields: list[str] | None = None) -> str:
+    """Build a minimal prompt asking ONLY for missing/uncertain fields when provided."""
+    if not missing_fields:
+        return SYSTEM_PROMPT
+    keys = ",".join(sorted(set(missing_fields)))
+    return f"Extract receipt JSON ONLY (null if absent). Keys: {keys}."
+
 _CODE_FENCE_RE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL | re.IGNORECASE)
 _JSON_OBJ_RE = re.compile(r"\{.*\}", re.DOTALL)
 
@@ -190,7 +198,13 @@ class LLMProvider(ABC):
     name: str
 
     @abstractmethod
-    async def extract(self, compact_text: str, input_tokens_est: int) -> ProviderResult:
+    async def extract(
+        self,
+        compact_text: str,
+        input_tokens_est: int,
+        *,
+        missing_fields: list[str] | None = None,
+    ) -> ProviderResult:
         """Send minimized PII-redacted text and return validated structured JSON dict."""
 
     @abstractmethod
@@ -257,8 +271,16 @@ class OllamaProvider(LLMProvider):
                 detail=f"Ollama unreachable at {self.base_url}: {type(exc).__name__}",
             )
 
-    async def _call_model(self, model_name: str, compact_text: str, input_tokens_est: int) -> ProviderResult:
+    async def _call_model(
+        self,
+        model_name: str,
+        compact_text: str,
+        input_tokens_est: int,
+        *,
+        missing_fields: list[str] | None = None,
+    ) -> ProviderResult:
         t0 = time.perf_counter()
+        prompt = build_extraction_prompt(missing_fields)
         async with self._client() as client:
             resp = await client.post(
                 f"{self.base_url}/api/chat",
@@ -272,7 +294,7 @@ class OllamaProvider(LLMProvider):
                         "num_ctx": self.num_ctx,
                     },
                     "messages": [
-                        {"role": "system", "content": SYSTEM_PROMPT},
+                        {"role": "system", "content": prompt},
                         {"role": "user", "content": compact_text},
                     ],
                 },
@@ -293,7 +315,13 @@ class OllamaProvider(LLMProvider):
             cost_usd=0.0,  # Local inference has zero marginal API cost
         )
 
-    async def extract(self, compact_text: str, input_tokens_est: int) -> ProviderResult:
+    async def extract(
+        self,
+        compact_text: str,
+        input_tokens_est: int,
+        *,
+        missing_fields: list[str] | None = None,
+    ) -> ProviderResult:
         models_to_try = [self.model]
         if self.fallback_model and self.fallback_model != self.model:
             models_to_try.append(self.fallback_model)
@@ -302,7 +330,9 @@ class OllamaProvider(LLMProvider):
         for model_name in models_to_try:
             for attempt in range(self.max_retries + 1):
                 try:
-                    return await self._call_model(model_name, compact_text, input_tokens_est)
+                    return await self._call_model(
+                        model_name, compact_text, input_tokens_est, missing_fields=missing_fields
+                    )
                 except httpx.HTTPStatusError as exc:
                     last_err = f"HTTP {exc.response.status_code} ({model_name})"
                     # Model missing -> skip retries and try fallback immediately
@@ -339,9 +369,16 @@ class OpenAICompatibleProvider(LLMProvider):
             return ProviderHealth(provider=self.name, configured=False, reachable=False, model=self.model, detail="LLM_API_KEY not configured.")
         return ProviderHealth(provider=self.name, configured=True, reachable=True, model=self.model, model_available=True, detail="Configured (no live billable ping performed).")
 
-    async def extract(self, compact_text: str, input_tokens_est: int) -> ProviderResult:
+    async def extract(
+        self,
+        compact_text: str,
+        input_tokens_est: int,
+        *,
+        missing_fields: list[str] | None = None,
+    ) -> ProviderResult:
         if not self.api_key:
             return ProviderResult(data=None, provider=self.name, model=self.model, error="Missing LLM_API_KEY")
+        prompt = build_extraction_prompt(missing_fields)
         last_err = ""
         for attempt in range(self.max_retries + 1):
             t0 = time.perf_counter()
@@ -355,7 +392,7 @@ class OpenAICompatibleProvider(LLMProvider):
                             "temperature": 0,
                             "response_format": {"type": "json_object"},
                             "messages": [
-                                {"role": "system", "content": SYSTEM_PROMPT},
+                                {"role": "system", "content": prompt},
                                 {"role": "user", "content": compact_text},
                             ],
                         },
@@ -404,9 +441,16 @@ class GeminiProvider(LLMProvider):
             return ProviderHealth(provider=self.name, configured=False, reachable=False, model=self.model, detail="LLM_API_KEY not configured.")
         return ProviderHealth(provider=self.name, configured=True, reachable=True, model=self.model, model_available=True, detail="Configured (no live billable ping performed).")
 
-    async def extract(self, compact_text: str, input_tokens_est: int) -> ProviderResult:
+    async def extract(
+        self,
+        compact_text: str,
+        input_tokens_est: int,
+        *,
+        missing_fields: list[str] | None = None,
+    ) -> ProviderResult:
         if not self.api_key:
             return ProviderResult(data=None, provider=self.name, model=self.model, error="Missing LLM_API_KEY")
+        prompt = build_extraction_prompt(missing_fields)
         last_err = ""
         for attempt in range(self.max_retries + 1):
             t0 = time.perf_counter()
@@ -416,7 +460,7 @@ class GeminiProvider(LLMProvider):
                         f"{self.base_url}/models/{self.model}:generateContent",
                         params={"key": self.api_key},
                         json={
-                            "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+                            "systemInstruction": {"parts": [{"text": prompt}]},
                             "contents": [{"parts": [{"text": compact_text}]}],
                             "generationConfig": {"temperature": 0, "responseMimeType": "application/json"},
                         },

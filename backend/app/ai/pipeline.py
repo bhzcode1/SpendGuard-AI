@@ -250,12 +250,47 @@ def _should_escalate_to_llm(settings) -> bool:
     return False
 
 
+_TRACKED_LLM_FIELDS = (
+    "merchant_name", "merchant_gstin", "invoice_number", "purchase_date",
+    "currency", "subtotal", "tax_total", "cgst_amount", "sgst_amount",
+    "igst_amount", "total_amount", "category", "payment_method",
+    "serial_number", "warranty_months", "return_window_days",
+)
+
+
+def compute_missing_fields(extraction: ExtractionResult) -> list[str]:
+    """Return ONLY fields missing or below review threshold for minimal targeted prompts."""
+    missing: list[str] = []
+    for f in _TRACKED_LLM_FIELDS:
+        val = getattr(extraction, f, None)
+        conf = extraction.provenance.get(f, {}).get("confidence", 0.0)
+        if val is None or conf < 0.72:
+            missing.append(f)
+    return missing
+
+
+def enrich_provenance_metadata(extraction: ExtractionResult, source_document: str) -> None:
+    """Attach source_document and explicit verification_status to every extracted field."""
+    for _name, meta in extraction.provenance.items():
+        meta.setdefault("source_document", source_document)
+        src = meta.get("source", "ocr_rule")
+        if src == "user_verified":
+            meta["verification_status"] = "verified"
+        elif meta.get("needs_review"):
+            meta["verification_status"] = "needs_review" if meta.get("evidence_snippet") else "ungrounded"
+        elif src == "llm" and meta.get("evidence_snippet"):
+            meta["verification_status"] = "ai_grounded"
+        else:
+            meta["verification_status"] = "extracted"
+
+
 async def run_document_pipeline(
     data: bytes,
     mime_type: str,
     *,
     default_currency: str = "INR",
     cached_llm_payload: dict[str, Any] | None = None,
+    source_document: str = "uploaded_document",
     optimize: bool = True,
 ) -> PipelineOutput:
     """Execute the full tiered document intelligence pipeline."""
@@ -285,12 +320,13 @@ async def run_document_pipeline(
     llm_raw_payload: dict[str, Any] | None = None
 
     if extraction.overall_confidence < settings.ai_escalation_confidence_threshold and ocr_res.text.strip():
+        missing_fields = compute_missing_fields(extraction)
         if cached_llm_payload is not None:
             extraction = merge_llm_into_extraction(extraction, cached_llm_payload, raw_text=ocr_res.text)
             cache_hit = True
             llm_raw_payload = cached_llm_payload
-        elif _should_escalate_to_llm(settings):
-            llm_resp = await escalate_to_llm(ocr_res.text)
+        elif _should_escalate_to_llm(settings) and missing_fields:
+            llm_resp = await escalate_to_llm(ocr_res.text, missing_fields=missing_fields)
             tokens_used = llm_resp.tokens_used
             cost_usd = llm_resp.cost_usd
             llm_provider = llm_resp.provider
@@ -301,6 +337,7 @@ async def run_document_pipeline(
             elif llm_resp.error:
                 ocr_res.warnings.append(llm_resp.error)
 
+    enrich_provenance_metadata(extraction, source_document)
     elapsed_ms = int((time.perf_counter() - t0) * 1000)
     suffix = "+llm_cache" if cache_hit else (f"+{llm_provider}" if llm_raw_payload and llm_provider else "")
     return PipelineOutput(
