@@ -26,6 +26,8 @@ export interface FieldProvenance {
   confidence: number;
   source: "ocr_rule" | "local_nlp" | "llm" | "user_verified";
   evidence_snippet?: string | null;
+  source_document?: string | null;
+  verification_status?: "verified" | "ai_grounded" | "extracted" | "needs_review" | "ungrounded";
   needs_review?: boolean;
 }
 
@@ -226,4 +228,47 @@ export interface AuditLogEntry {
   ip_address: string | null;
   metadata_json: Record<string, unknown>;
   created_at: string;
+}
+
+export interface AIStatus {
+  tier0_deterministic: { status: string; ocr_enabled: boolean };
+  tier2_escalation_threshold: number;
+  tier2_provider: {
+    provider: string;
+    configured: boolean;
+    reachable: boolean;
+    model: string | null;
+    model_available: boolean | null;
+    available_models: string[];
+    detail: string;
+  };
+}
+
+export interface OwnershipCostResponse {
+  currency: string;
+  portfolio: {
+    product_count: number;
+    total_purchase_value: number;
+    total_repair_spend: number;
+    total_cost_of_ownership: number;
+  };
+  products: {
+    product_id: string;
+    name: string;
+    brand: string | null;
+    category: string;
+    currency: string;
+    purchase_date: string | null;
+    purchase_price: number;
+    total_repair_cost: number;
+    total_cost_of_ownership: number;
+    ownership_days: number | null;
+    ownership_months: number | null;
+    cost_per_month: number | null;
+    repair_ratio_pct: number | null;
+    warranty_expiry: string | null;
+    warranty_days_left: number | null;
+    linked_documents: number;
+    lifecycle_events: number;
+  }[];
 }

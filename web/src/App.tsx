@@ -17,7 +17,7 @@ import {
   Sun,
   Upload,
 } from "lucide-react";
-import { api, clearStoredTokens, daysUntil, formatMoney, getStoredTokens } from "./api";
+import { api, clearStoredTokens, daysUntil, formatMoney, tryRefresh } from "./api";
 import { HorizontalBreakdown, MonthlySpendChart } from "./components/Charts";
 import { offlineStore } from "./offline";
 import type {
@@ -168,17 +168,17 @@ export default function App() {
     };
   }, [syncNow]);
 
-  // Restore existing session on boot
+  // Restore existing session cleanly via HttpOnly refresh cookie on boot
   useEffect(() => {
     (async () => {
-      const { access } = getStoredTokens();
-      if (access) {
-        try {
+      try {
+        const refreshed = await tryRefresh();
+        if (refreshed) {
           const me = await api.me();
           setUser(me);
-        } catch {
-          clearStoredTokens();
         }
+      } catch {
+        clearStoredTokens();
       }
       setBooting(false);
     })();

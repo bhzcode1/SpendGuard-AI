@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Download, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
+import { Cpu, Download, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
 import { api, clearStoredTokens } from "../api";
 import { offlineStore } from "../offline";
-import type { AuditLogEntry, SyncConflict, User } from "../types";
+import type { AIStatus, AuditLogEntry, SyncConflict, User } from "../types";
 
 export function SettingsView({
   user,
@@ -22,12 +22,14 @@ export function SettingsView({
   const [fullName, setFullName] = useState(user.full_name);
   const [currency, setCurrency] = useState(user.default_currency);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [aiStatus, setAiStatus] = useState<AIStatus | null>(null);
   const [curPw, setCurPw] = useState("");
   const [newPw, setNewPw] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     api.auditLogs().then(setAuditLogs).catch(() => {});
+    api.aiStatus().then(setAiStatus).catch(() => {});
   }, []);
 
   async function saveProfile(e: FormEvent) {
@@ -153,6 +155,27 @@ export function SettingsView({
           </form>
         </div>
       </div>
+
+      {aiStatus && (
+        <div className="card">
+          <div className="card-header">
+            <span className="card-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <Cpu size={16} color="var(--primary)" /> AI &amp; Local Ollama Engine Status
+            </span>
+            <span className={`badge ${aiStatus.tier2_provider.reachable ? "badge-green" : "badge-neutral"}`}>
+              Tier 0 Ready · Tier 2: {aiStatus.tier2_provider.provider}
+            </span>
+          </div>
+          <p className="card-sub" style={{ marginBottom: 8 }}>{aiStatus.tier2_provider.detail}</p>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 16, fontSize: 12.5 }}>
+            <div><span className="card-sub">Escalation threshold:</span> <strong>{Math.round(aiStatus.tier2_escalation_threshold * 100)}%</strong></div>
+            <div><span className="card-sub">Configured model:</span> <strong className="mono">{aiStatus.tier2_provider.model || "none"}</strong></div>
+            {aiStatus.tier2_provider.available_models.length > 0 && (
+              <div><span className="card-sub">Local models:</span> <span className="mono">{aiStatus.tier2_provider.available_models.join(", ")}</span></div>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="card">
         <div className="card-header"><span className="card-title">Data Portability, Offline Storage &amp; Erasure</span></div>

@@ -1,9 +1,11 @@
 import type {
+  AIStatus,
   AnalyticsData,
   AppNotification,
   AuditLogEntry,
   AuthResponse,
   IntelligenceResponse,
+  OwnershipCostResponse,
   Product,
   ProductEvent,
   ReceiptDetail,
@@ -13,8 +15,18 @@ import type {
 } from "./types";
 
 const BASE = "/api/v1";
-const ACCESS_KEY = "sg_access_token";
-const REFRESH_KEY = "sg_refresh_token";
+
+// Keep short-lived access token strictly in memory (never in localStorage).
+// Long-lived refresh token lives inside an HttpOnly SameSite=Lax server cookie (`sg_refresh`).
+let memoryAccessToken: string | null = null;
+
+// Clean up any legacy tokens written by earlier builds
+try {
+  localStorage.removeItem("sg_access_token");
+  localStorage.removeItem("sg_refresh_token");
+} catch {
+  // ignore in SSR / test environments
+}
 
 export class ApiError extends Error {
   status: number;
@@ -27,41 +39,35 @@ export class ApiError extends Error {
 }
 
 export function getStoredTokens() {
-  return {
-    access: localStorage.getItem(ACCESS_KEY),
-    refresh: localStorage.getItem(REFRESH_KEY),
-  };
+  return { access: memoryAccessToken };
 }
 
-export function setStoredTokens(access: string, refresh: string) {
-  localStorage.setItem(ACCESS_KEY, access);
-  localStorage.setItem(REFRESH_KEY, refresh);
+export function setStoredTokens(access: string, _refresh?: string) {
+  memoryAccessToken = access;
 }
 
 export function clearStoredTokens() {
-  localStorage.removeItem(ACCESS_KEY);
-  localStorage.removeItem(REFRESH_KEY);
+  memoryAccessToken = null;
 }
 
 let refreshPromise: Promise<boolean> | null = null;
 
-async function tryRefresh(): Promise<boolean> {
+export async function tryRefresh(): Promise<boolean> {
   if (refreshPromise) return refreshPromise;
   refreshPromise = (async () => {
-    const rt = localStorage.getItem(REFRESH_KEY);
-    if (!rt) return false;
     try {
       const resp = await fetch(`${BASE}/auth/refresh`, {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refresh_token: rt, device_name: "web" }),
+        body: JSON.stringify({ device_name: "web" }),
       });
       if (!resp.ok) {
         clearStoredTokens();
         return false;
       }
       const data: AuthResponse = await resp.json();
-      setStoredTokens(data.access_token, data.refresh_token);
+      setStoredTokens(data.access_token);
       return true;
     } catch {
       return false;
@@ -73,13 +79,16 @@ async function tryRefresh(): Promise<boolean> {
 }
 
 async function request<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
-  const token = localStorage.getItem(ACCESS_KEY);
   const headers = new Headers(init.headers || {});
-  if (token) headers.set("Authorization", `Bearer ${token}`);
+  if (memoryAccessToken) headers.set("Authorization", `Bearer ${memoryAccessToken}`);
   if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  const resp = await fetch(`${BASE}${path}`, { ...init, headers });
+  const resp = await fetch(`${BASE}${path}`, {
+    ...init,
+    headers,
+    credentials: "include",
+  });
   if (resp.status === 401 && retry && !path.startsWith("/auth/")) {
     const refreshed = await tryRefresh();
     if (refreshed) return request<T>(path, init, false);
@@ -108,11 +117,7 @@ export const api = {
     request<AuthResponse>("/auth/register", { method: "POST", body: JSON.stringify(payload) }),
   login: (payload: { email: string; password: string }) =>
     request<AuthResponse>("/auth/login", { method: "POST", body: JSON.stringify({ ...payload, device_name: "web" }) }),
-  logout: () =>
-    request<void>("/auth/logout", {
-      method: "POST",
-      body: JSON.stringify({ refresh_token: localStorage.getItem(REFRESH_KEY) }),
-    }),
+  logout: () => request<void>("/auth/logout", { method: "POST", body: JSON.stringify({}) }),
   me: () => request<User>("/account/me"),
   updateMe: (payload: Partial<User>) =>
     request<User>("/account/me", { method: "PATCH", body: JSON.stringify(payload) }),
@@ -148,18 +153,18 @@ export const api = {
   reprocessReceipt: (id: string) => request<ReceiptDetail>(`/receipts/${id}/reprocess`, { method: "POST" }),
   deleteReceipt: (id: string) => request<void>(`/receipts/${id}`, { method: "DELETE" }),
   fetchReceiptBlobUrl: async (id: string, inline = true): Promise<string> => {
-    const token = localStorage.getItem(ACCESS_KEY);
     const resp = await fetch(`${BASE}/receipts/${id}/file?inline=${inline}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      credentials: "include",
+      headers: memoryAccessToken ? { Authorization: `Bearer ${memoryAccessToken}` } : {},
     });
     if (!resp.ok) throw new Error("Unable to fetch original document");
     const blob = await resp.blob();
     return URL.createObjectURL(blob);
   },
   downloadCsv: async () => {
-    const token = localStorage.getItem(ACCESS_KEY);
     const resp = await fetch(`${BASE}/receipts/export/csv`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      credentials: "include",
+      headers: memoryAccessToken ? { Authorization: `Bearer ${memoryAccessToken}` } : {},
     });
     if (!resp.ok) throw new Error("Export failed");
     const blob = await resp.blob();
@@ -189,6 +194,8 @@ export const api = {
   ask: (question: string) =>
     request<IntelligenceResponse>("/intelligence/ask", { method: "POST", body: JSON.stringify({ question }) }),
   analytics: (months = 12) => request<AnalyticsData>(`/intelligence/analytics?months=${months}`),
+  ownershipCost: () => request<OwnershipCostResponse>("/intelligence/ownership-cost"),
+  aiStatus: () => request<AIStatus>("/intelligence/ai-status"),
   alerts: () =>
     request<{
       warranties_expiring: { id: string; merchant_name: string; warranty_expiry: string; days_left: number; total_amount: number | null; currency: string }[];

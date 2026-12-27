@@ -2,14 +2,15 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, Search, Sparkles } from "lucide-react";
 import { api, formatMoney } from "../api";
 import { HorizontalBreakdown, MonthlySpendChart } from "../components/Charts";
-import type { AnalyticsData, IntelligenceResponse } from "../types";
+import type { AnalyticsData, IntelligenceResponse, OwnershipCostResponse } from "../types";
 
 const SAMPLE_QUESTIONS = [
   "Where did I buy my laptop?",
   "How much did I spend on electronics this year?",
   "Which products have warranties expiring soon?",
   "Show all purchases from Amazon",
-  "Find the invoice for my earbuds",
+  "How much GST did I pay this year?",
+  "Show my top merchants",
   "How much have I spent repairing my laptop?",
   "Show duplicate invoices",
   "Upcoming return deadlines",
@@ -31,7 +32,12 @@ export function IntelligenceView({
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState<IntelligenceResponse[]>([]);
+  const [tco, setTco] = useState<OwnershipCostResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.ownershipCost().then(setTco).catch(() => {});
+  }, []);
 
   async function askQuestion(q: string) {
     const trimmed = q.trim();
@@ -153,6 +159,49 @@ export function IntelligenceView({
               <HorizontalBreakdown items={analytics.by_merchant} currency={currency} labelKey="merchant" />
             </div>
           </div>
+
+          {tco && tco.products.length > 0 && (
+            <div className="card">
+              <div className="card-header">
+                <span className="card-title">Product Total Cost of Ownership (TCO)</span>
+                <span className="card-sub">
+                  Portfolio: {formatMoney(tco.portfolio.total_cost_of_ownership, tco.currency)} ({formatMoney(tco.portfolio.total_repair_spend, tco.currency)} repairs)
+                </span>
+              </div>
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Product</th>
+                      <th style={{ textAlign: "right" }}>Purchase</th>
+                      <th style={{ textAlign: "right" }}>Repairs</th>
+                      <th style={{ textAlign: "right" }}>TCO</th>
+                      <th style={{ textAlign: "right" }}>Cost / Mo</th>
+                      <th style={{ textAlign: "right" }}>Docs</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {tco.products.map((p) => (
+                      <tr key={p.product_id} onClick={onOpenProduct}>
+                        <td>
+                          <strong>{p.name}</strong>
+                          <div className="card-sub">
+                            {p.ownership_days !== null ? `${p.ownership_days}d owned` : p.category}
+                            {p.repair_ratio_pct !== null && p.repair_ratio_pct > 0 ? ` · ${p.repair_ratio_pct}% repair ratio` : ""}
+                          </div>
+                        </td>
+                        <td className="tabular" style={{ textAlign: "right" }}>{formatMoney(p.purchase_price, p.currency)}</td>
+                        <td className="tabular" style={{ textAlign: "right" }}>{formatMoney(p.total_repair_cost, p.currency)}</td>
+                        <td className="tabular" style={{ textAlign: "right", fontWeight: 700 }}>{formatMoney(p.total_cost_of_ownership, p.currency)}</td>
+                        <td className="tabular" style={{ textAlign: "right" }}>{p.cost_per_month !== null ? formatMoney(p.cost_per_month, p.currency) : "—"}</td>
+                        <td className="tabular" style={{ textAlign: "right" }}>{p.linked_documents}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
 
           <div className="card">
             <div className="card-header">

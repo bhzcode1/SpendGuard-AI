@@ -9,6 +9,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { api, formatBytes, formatMoney } from "../api";
+import { offlineStore } from "../offline";
 import type { Product, ReceiptDetail } from "../types";
 
 export function ReceiptDetailView({
@@ -99,6 +100,20 @@ export function ReceiptDetailView({
         notes: form.notes || null,
       };
       if (markVerified) payload.is_verified = true;
+      if (!navigator.onLine) {
+        await offlineStore.enqueueMutation({
+          client_mutation_id: `edit-${receipt.id}-${Date.now()}`,
+          entity_type: "receipt",
+          entity_id: receipt.id,
+          operation: "upsert",
+          base_version: receipt.sync_version,
+          payload,
+          created_at: new Date().toISOString(),
+        });
+        onNotify("Offline — edit queued safely and will sync on reconnect.");
+        setBusy(false);
+        return;
+      }
       const updated = await api.updateReceipt(receipt.id, payload);
       setReceipt(updated);
       onChanged();
@@ -169,11 +184,19 @@ export function ReceiptDetailView({
   function provenanceTag(field: string) {
     const p = receipt?.field_provenance?.[field];
     if (!p) return null;
-    if (p.source === "user_verified") return <span className="badge badge-green">Verified</span>;
+    const tip = [
+      p.source_document ? `Source: ${p.source_document}` : null,
+      p.verification_status ? `Status: ${p.verification_status}` : null,
+      p.evidence_snippet ? `Evidence: "${p.evidence_snippet}"` : null,
+    ]
+      .filter(Boolean)
+      .join(" | ");
+    if (p.source === "user_verified") return <span className="badge badge-green" title={tip}>Verified</span>;
     const pct = Math.round(p.confidence * 100);
+    const label = p.verification_status === "ungrounded" ? `Unverified ${pct}%` : `AI ${pct}%`;
     return (
-      <span className={`badge ${pct >= 80 ? "badge-blue" : "badge-amber"}`}>
-        AI {pct}%
+      <span className={`badge ${pct >= 80 && p.verification_status !== "ungrounded" ? "badge-blue" : "badge-amber"}`} title={tip}>
+        {label}
       </span>
     );
   }
