@@ -2,6 +2,8 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'features/auth/auth_screen.dart';
+import 'features/intelligence/ask_screen.dart';
 import 'models/models.dart';
 import 'services/api_client.dart';
 import 'services/offline_store.dart';
@@ -15,7 +17,8 @@ const _primaryEmerald = Color(0xFF0B5D4B);
 const _surfaceBg = Color(0xFFF6F7F4);
 
 class SpendGuardApp extends StatelessWidget {
-  const SpendGuardApp({super.key});
+  final OfflineStore? store;
+  const SpendGuardApp({super.key, this.store});
 
   @override
   Widget build(BuildContext context) {
@@ -37,20 +40,21 @@ class SpendGuardApp extends StatelessWidget {
           foregroundColor: Color(0xFF141B18),
         ),
       ),
-      home: const AppRoot(),
+      home: AppRoot(store: store),
     );
   }
 }
 
 class AppRoot extends StatefulWidget {
-  const AppRoot({super.key});
+  final OfflineStore? store;
+  const AppRoot({super.key, this.store});
 
   @override
   State<AppRoot> createState() => _AppRootState();
 }
 
 class _AppRootState extends State<AppRoot> {
-  final OfflineStore _store = OfflineStore();
+  late final OfflineStore _store = widget.store ?? OfflineStore();
   late final ApiClient _api = ApiClient(store: _store);
 
   bool _booting = true;
@@ -60,7 +64,9 @@ class _AppRootState extends State<AppRoot> {
   bool _syncing = false;
   List<ReceiptRecord> _receipts = [];
   List<ProductRecord> _products = [];
+  List<Map<String, dynamic>> _conflicts = [];
   int _queuedCount = 0;
+  int _mutationCount = 0;
   String? _lastSync;
   String _search = '';
 
@@ -72,16 +78,29 @@ class _AppRootState extends State<AppRoot> {
 
   Future<void> _bootstrap() async {
     final token = await _store.getAccessToken();
-    final cachedR = await _store.getCachedReceipts();
-    final cachedP = await _store.getCachedProducts();
-    final queue = await _store.getUploadQueue();
+    final hasSession = token != null && token.isNotEmpty;
+    List<ReceiptRecord> cachedR = [];
+    List<ProductRecord> cachedP = [];
+    int qLen = 0;
+    int mLen = 0;
+    if (hasSession) {
+      try {
+        cachedR = await _store.getCachedReceipts();
+        cachedP = await _store.getCachedProducts();
+        qLen = (await _store.getUploadQueue()).length;
+        mLen = (await _store.getMutationQueue()).length;
+      } catch (_) {
+        // Proceed cleanly to online sync
+      }
+    }
     final last = await _store.getLastSync();
     if (!mounted) return;
     setState(() {
-      _authenticated = token != null && token.isNotEmpty;
+      _authenticated = hasSession;
       _receipts = cachedR;
       _products = cachedP;
-      _queuedCount = queue.length;
+      _queuedCount = qLen;
+      _mutationCount = mLen;
       _lastSync = last;
       _booting = false;
     });
@@ -94,24 +113,31 @@ class _AppRootState extends State<AppRoot> {
     setState(() => _syncing = true);
     try {
       await _api.flushUploadQueue();
+      await _api.pushMutations();
       final recs = await _api.fetchReceipts();
       final prods = await _api.fetchProducts();
+      final conflicts = await _api.fetchConflicts();
       final q = await _store.getUploadQueue();
+      final m = await _store.getMutationQueue();
       final last = await _store.getLastSync();
       if (!mounted) return;
       setState(() {
         _receipts = recs;
         _products = prods;
+        _conflicts = conflicts;
         _queuedCount = q.length;
+        _mutationCount = m.length;
         _lastSync = last;
         _offline = false;
       });
     } catch (_) {
       final q = await _store.getUploadQueue();
+      final m = await _store.getMutationQueue();
       if (!mounted) return;
       setState(() {
         _offline = true;
         _queuedCount = q.length;
+        _mutationCount = m.length;
       });
     } finally {
       if (mounted) setState(() => _syncing = false);
@@ -172,13 +198,15 @@ class _AppRootState extends State<AppRoot> {
   }
 
   Future<void> _logout() async {
-    await _store.clearSession();
+    await _api.logout();
     if (!mounted) return;
     setState(() {
       _authenticated = false;
       _receipts = [];
       _products = [];
+      _conflicts = [];
       _queuedCount = 0;
+      _mutationCount = 0;
     });
   }
 
@@ -231,7 +259,7 @@ class _AppRootState extends State<AppRoot> {
                 _syncing
                     ? 'Syncing'
                     : _offline
-                        ? 'Offline ($_queuedCount)'
+                        ? 'Offline (${_queuedCount + _mutationCount})'
                         : 'Synced',
                 style: const TextStyle(fontSize: 12),
               ),
@@ -307,8 +335,9 @@ class _AppRootState extends State<AppRoot> {
   }
 
   Widget _buildDashboard() {
-    final totalSpend = _receipts.fold<double>(0, (s, r) => s + (r.totalAmount ?? 0));
-    final warranties = _receipts.where((r) => r.warrantyExpiry != null).length;
+    final active = _receipts.where((r) => !r.isDuplicate).toList();
+    final totalSpend = active.fold<double>(0, (s, r) => s + (r.totalAmount ?? 0));
+    final warranties = active.where((r) => r.warrantyExpiry != null).length;
     final reviewCount = _receipts.where((r) => r.needsReview).length;
 
     return RefreshIndicator(
@@ -334,7 +363,7 @@ class _AppRootState extends State<AppRoot> {
               ),
             )
           else
-            ..._receipts.take(6).map((r) => _receiptTile(r)),
+            ..._receipts.take(6).map(_receiptTile),
         ],
       ),
     );
@@ -480,6 +509,42 @@ class _AppRootState extends State<AppRoot> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (_conflicts.isNotEmpty) ...[
+          Card(
+            elevation: 0,
+            color: const Color(0xFFFEF3E2),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Sync Conflicts (${_conflicts.length})', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 8),
+                  ..._conflicts.map((c) => Row(
+                        children: [
+                          Expanded(child: Text('${c['entity_type']} v${c['base_version']} vs v${c['server_version']}')),
+                          TextButton(
+                            onPressed: () async {
+                              await _api.resolveConflict(c['id'] as String, 'keep_server');
+                              await _syncAll();
+                            },
+                            child: const Text('Server'),
+                          ),
+                          FilledButton(
+                            onPressed: () async {
+                              await _api.resolveConflict(c['id'] as String, 'keep_client');
+                              await _syncAll();
+                            },
+                            child: const Text('Mine'),
+                          ),
+                        ],
+                      )),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         Card(
           elevation: 0,
           child: Padding(
@@ -487,10 +552,11 @@ class _AppRootState extends State<AppRoot> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Offline Sync Status', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                const Text('Offline Vault & Sync Status', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
                 const SizedBox(height: 8),
                 Text('Queued uploads: $_queuedCount'),
-                Text('Cached receipts: ${_receipts.length}'),
+                Text('Pending offline edits: $_mutationCount'),
+                Text('Cached receipts (SQLite): ${_receipts.length}'),
                 Text('Last sync: ${_lastSync ?? 'Never'}'),
                 const SizedBox(height: 12),
                 FilledButton.icon(
@@ -540,206 +606,7 @@ class _AppRootState extends State<AppRoot> {
         OutlinedButton.icon(
           onPressed: _logout,
           icon: const Icon(Icons.logout),
-          label: const Text('Sign out & clear local cache'),
-        ),
-      ],
-    );
-  }
-}
-
-class AuthScreen extends StatefulWidget {
-  final ApiClient api;
-  final OfflineStore store;
-  final VoidCallback onSignedIn;
-
-  const AuthScreen({super.key, required this.api, required this.store, required this.onSignedIn});
-
-  @override
-  State<AuthScreen> createState() => _AuthScreenState();
-}
-
-class _AuthScreenState extends State<AuthScreen> {
-  bool _register = false;
-  bool _busy = false;
-  String? _error;
-  final _name = TextEditingController();
-  final _email = TextEditingController();
-  final _password = TextEditingController();
-
-  Future<void> _submit() async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      if (_register) {
-        await widget.api.register(_name.text.trim(), _email.text.trim(), _password.text);
-      } else {
-        await widget.api.login(_email.text.trim(), _password.text);
-      }
-      widget.onSignedIn();
-    } catch (e) {
-      setState(() => _error = e.toString());
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Icon(Icons.shield_outlined, size: 48, color: _primaryEmerald),
-                const SizedBox(height: 12),
-                Text(
-                  'SpendGuard AI',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Personal Purchase Intelligence Vault',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Color(0xFF526059)),
-                ),
-                const SizedBox(height: 28),
-                if (_error != null)
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    margin: const EdgeInsets.only(bottom: 12),
-                    decoration: BoxDecoration(color: const Color(0xFFFEF0EE), borderRadius: BorderRadius.circular(8)),
-                    child: Text(_error!, style: const TextStyle(color: Color(0xFFB42318))),
-                  ),
-                if (_register) ...[
-                  TextField(
-                    controller: _name,
-                    decoration: const InputDecoration(labelText: 'Full name', border: OutlineInputBorder()),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                TextField(
-                  controller: _email,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(labelText: 'Email', border: OutlineInputBorder()),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _password,
-                  obscureText: true,
-                  decoration: const InputDecoration(labelText: 'Password', border: OutlineInputBorder()),
-                ),
-                const SizedBox(height: 18),
-                FilledButton(
-                  onPressed: _busy ? null : _submit,
-                  child: Text(_busy ? 'Please wait...' : (_register ? 'Create account' : 'Sign in')),
-                ),
-                TextButton(
-                  onPressed: () => setState(() => _register = !_register),
-                  child: Text(_register ? 'Already have an account? Sign in' : 'New here? Create account'),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class AskIntelligenceScreen extends StatefulWidget {
-  final ApiClient api;
-  const AskIntelligenceScreen({super.key, required this.api});
-
-  @override
-  State<AskIntelligenceScreen> createState() => _AskIntelligenceScreenState();
-}
-
-class _AskIntelligenceScreenState extends State<AskIntelligenceScreen> {
-  final _ctrl = TextEditingController();
-  bool _busy = false;
-  final List<IntelligenceAnswer> _answers = [];
-
-  Future<void> _ask(String q) async {
-    if (q.trim().isEmpty) return;
-    setState(() => _busy = true);
-    try {
-      final ans = await widget.api.askQuestion(q.trim());
-      setState(() {
-        _answers.insert(0, ans);
-        _ctrl.clear();
-      });
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Query failed: $e')));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _ctrl,
-                decoration: const InputDecoration(
-                  hintText: 'Where did I buy my laptop?',
-                  border: OutlineInputBorder(),
-                  filled: true,
-                  fillColor: Colors.white,
-                ),
-                onSubmitted: _ask,
-              ),
-            ),
-            const SizedBox(width: 8),
-            FilledButton(
-              onPressed: _busy ? null : () => _ask(_ctrl.text),
-              child: const Text('Ask'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 8,
-          children: [
-            'Warranties expiring soon',
-            'Purchases from Amazon',
-            'Total electronics spend this year',
-          ].map((q) => ActionChip(label: Text(q), onPressed: () => _ask(q))).toList(),
-        ),
-        const SizedBox(height: 16),
-        ..._answers.map(
-          (a) => Card(
-            elevation: 0,
-            margin: const EdgeInsets.only(bottom: 10),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-              side: const BorderSide(color: Color(0xFFE1E5DE)),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(a.question, style: const TextStyle(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 6),
-                  Text(a.answer),
-                  const SizedBox(height: 6),
-                  Text('${a.latencyMs} ms · ${a.tokensUsed} tokens', style: const TextStyle(fontSize: 11.5, color: Color(0xFF728079))),
-                ],
-              ),
-            ),
-          ),
+          label: const Text('Sign out & wipe secure local vault'),
         ),
       ],
     );
