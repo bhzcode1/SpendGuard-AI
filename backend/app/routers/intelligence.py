@@ -80,16 +80,21 @@ async def get_analytics(
             duplicate_count += 1
         if r.is_verified:
             verified_count += 1
+        total_tokens += r.llm_tokens_used or 0
+        total_llm_cost += r.llm_cost_usd or Decimal("0")
+        if r.processing_ms is not None:
+            latencies.append(r.processing_ms)
+
+        # Exclude flagged duplicates from spending, tax, and warranty KPI totals
+        if r.is_duplicate:
+            continue
+
         if r.warranty_expiry and r.warranty_expiry >= today:
             active_warranties += 1
             if (r.warranty_expiry - today).days <= 30:
                 expiring_warranties_30d += 1
         if r.return_deadline and r.return_deadline >= today and (r.return_deadline - today).days <= 14:
             upcoming_returns_14d += 1
-        total_tokens += r.llm_tokens_used or 0
-        total_llm_cost += r.llm_cost_usd or Decimal("0")
-        if r.processing_ms is not None:
-            latencies.append(r.processing_ms)
 
         amt = r.total_amount or Decimal("0.00")
         total_spend += amt

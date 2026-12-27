@@ -75,7 +75,7 @@ _GRAND_TOTAL_RES = [
     re.compile(r"(?:grand\s+total|total\s+payable|amount\s+payable|net\s+payable|invoice\s+total|total\s+amount|balance\s+due)\s*[:\-]?\s*" + _AMT, re.I),
     re.compile(r"^\s*total\s*(?:\(incl\.?[^)]*\))?\s*[:\-]?\s*" + _AMT + r"\s*$", re.I | re.M),
 ]
-_SUBTOTAL_RE = re.compile(r"(?:sub\s*[- ]?total|taxable\s+(?:value|amount)|net\s+amount|total\s+before\s+tax)\s*[:\-]?\s*" + _AMT, re.I)
+_SUBTOTAL_RE = re.compile(r"(?:sub\s*[- ]?total|taxable\s+(?:value|amount)|net\s+amount|total\s+before\s+tax)(?:\s*\([^)]{1,30}\))?\s*[:\-]?\s*" + _AMT, re.I)
 _DISCOUNT_RE = re.compile(r"(?:discount|promo\s*code|savings|coupon)\s*[:\-]?\s*-?\s*" + _AMT, re.I)
 _CGST_RE = re.compile(r"\bCGST(?:\s*@?\s*\d+(?:\.\d+)?%?)?\s*[:\-]?\s*" + _AMT, re.I)
 _SGST_RE = re.compile(r"\b(?:SGST|UTGST)(?:\s*@?\s*\d+(?:\.\d+)?%?)?\s*[:\-]?\s*" + _AMT, re.I)

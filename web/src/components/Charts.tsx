@@ -15,10 +15,10 @@ export function MonthlySpendChart({
     );
   }
   const maxVal = Math.max(...data.map((d) => d.amount), 1);
-  const w = 640;
-  const h = 190;
-  const padL = 42;
-  const padR = 16;
+  const w = 660;
+  const h = 195;
+  const padL = 78;
+  const padR = 18;
   const padT = 18;
   const padB = 34;
   const innerW = w - padL - padR;

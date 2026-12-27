@@ -201,11 +201,29 @@ async def answer_purchase_question(
     # 4. Repair spend query ("How much have I spent repairing...")
     elif "repair" in q_low or "service" in q_low or "maintenance" in q_low:
         intent = "repair_spend"
-        terms = _extract_search_terms(q_low)
+        raw_terms = _extract_search_terms(q_low)
+        _synonyms = {
+            "laptop": ["macbook", "notebook", "xps", "thinkpad", "ideapad"],
+            "earbuds": ["airpods", "wf-1000", "buds", "headphone"],
+            "phone": ["iphone", "galaxy", "pixel", "smartphone"],
+            "monitor": ["display", "ultrafine", "4k"],
+        }
+        terms: list[str] = []
+        for t in raw_terms:
+            terms.append(t)
+            terms.extend(_synonyms.get(t, []))
+
         prod_q = select(Product).where(Product.user_id == user_id, Product.deleted_at.is_(None))
         if terms:
+            linked_prod_ids = select(Receipt.product_id).where(
+                Receipt.user_id == user_id,
+                Receipt.product_id.is_not(None),
+                Receipt.deleted_at.is_(None),
+                or_(*[Receipt.raw_text.ilike(f"%{t}%") for t in terms]),
+            )
             prod_q = prod_q.where(
                 or_(
+                    Product.id.in_(linked_prod_ids),
                     *[
                         or_(
                             Product.name.ilike(f"%{t}%"),
@@ -214,7 +232,7 @@ async def answer_purchase_question(
                             Product.category.ilike(f"%{t}%"),
                         )
                         for t in terms
-                    ]
+                    ],
                 )
             )
         prods = list((await db.execute(prod_q)).scalars())

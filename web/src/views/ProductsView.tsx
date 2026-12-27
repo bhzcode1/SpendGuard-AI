@@ -152,7 +152,7 @@ export function ProductsView({
               </div>
             ) : (
               <div className="stack">
-                <div className="card-header" style={{ marginBottom: 4 }}>
+                <div className="card-header" style={{ marginBottom: 4, flexWrap: "wrap", alignItems: "flex-start" }}>
                   <div>
                     <h2 style={{ fontSize: 18 }}>{selected.name}</h2>
                     <div className="card-sub">
