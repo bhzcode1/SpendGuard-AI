@@ -214,6 +214,16 @@ async def test_full_e2e_lifecycle_intelligence_sync_and_tenant_isolation(client:
     q4 = (await client.post("/api/v1/intelligence/ask", headers=ha, json={"question": "How much have I spent repairing my laptop?"})).json()
     assert q4["intent"] == "repair_spend" and q4["data"]["total_repair_cost"] == 14500.0
 
+    q5 = (await client.post("/api/v1/intelligence/ask", headers=ha, json={"question": "How much GST did I pay this year?"})).json()
+    assert q5["intent"] == "gst_summary" and q5["data"]["tax_total"] == 18000.0
+
+    q6 = (await client.post("/api/v1/intelligence/ask", headers=ha, json={"question": "Show my top merchants"})).json()
+    assert q6["intent"] == "top_merchants" and q6["data"]["merchants"][0]["merchant"] == "Amazon"
+
+    tco = (await client.get("/api/v1/intelligence/ownership-cost", headers=ha)).json()
+    assert tco["portfolio"]["product_count"] == 1
+    assert tco["portfolio"]["total_cost_of_ownership"] == 132500.0
+
     # 8. Notifications auto-generate warranty/return/duplicate alerts
     notifs = (await client.get("/api/v1/notifications", headers=ha)).json()
     kinds = {n["kind"] for n in notifs}

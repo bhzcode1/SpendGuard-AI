@@ -281,7 +281,74 @@ async def answer_purchase_question(
         else:
             answer = "No matching repair or service records found."
 
-    # 5. Category / total spend aggregation ("How much did I spend on electronics this year?")
+    # 5a. GST / Tax summary ("How much GST did I pay this year?")
+    elif "gst" in q_low or "tax paid" in q_low or "total tax" in q_low:
+        intent = "gst_summary"
+        year = _extract_year(q_low)
+        stmt = select(Receipt).where(
+            Receipt.user_id == user_id,
+            Receipt.deleted_at.is_(None),
+            Receipt.is_duplicate.is_(False),
+            Receipt.tax_total.is_not(None),
+        )
+        if year:
+            stmt = stmt.where(Receipt.purchase_date >= date(year, 1, 1), Receipt.purchase_date <= date(year, 12, 31))
+        recs = list((await db.execute(stmt.order_by(Receipt.purchase_date.desc()))).scalars())
+        tax_sum = sum((r.tax_total or Decimal("0.00") for r in recs), Decimal("0.00"))
+        cgst = sum((r.cgst_amount or Decimal("0.00") for r in recs), Decimal("0.00"))
+        sgst = sum((r.sgst_amount or Decimal("0.00") for r in recs), Decimal("0.00"))
+        igst = sum((r.igst_amount or Decimal("0.00") for r in recs), Decimal("0.00"))
+        for r in recs[:10]:
+            citations.append(
+                IntelligenceCitation(
+                    entity_type="receipt",
+                    id=r.id,
+                    title=r.merchant_name or r.original_filename,
+                    subtitle=f"GST {_fmt_money(r.tax_total, r.currency)} • {r.purchase_date.isoformat() if r.purchase_date else 'undated'}",
+                    date=r.purchase_date,
+                    amount=r.tax_total,
+                    currency=r.currency,
+                )
+            )
+        period = f" in {year}" if year else ""
+        data = {"tax_total": float(tax_sum), "cgst": float(cgst), "sgst": float(sgst), "igst": float(igst), "count": len(recs)}
+        answer = (
+            f"Recorded GST/tax{period}: {_fmt_money(tax_sum, default_currency)} across {len(recs)} invoice(s) "
+            f"(CGST {_fmt_money(cgst, default_currency)}, SGST {_fmt_money(sgst, default_currency)}, IGST {_fmt_money(igst, default_currency)})."
+        )
+
+    # 5b. Top merchants ("Show my top merchants" / "Where do I spend the most?")
+    elif "top merchant" in q_low or "spend the most" in q_low or "most money" in q_low:
+        intent = "top_merchants"
+        merchant_expr = func.coalesce(Receipt.merchant_name, "Unknown").label("merchant_label")
+        rows = (
+            await db.execute(
+                select(
+                    merchant_expr,
+                    func.sum(Receipt.total_amount),
+                    func.count(Receipt.id),
+                )
+                .where(
+                    Receipt.user_id == user_id,
+                    Receipt.deleted_at.is_(None),
+                    Receipt.is_duplicate.is_(False),
+                    Receipt.total_amount.is_not(None),
+                )
+                .group_by(merchant_expr)
+                .order_by(func.sum(Receipt.total_amount).desc())
+                .limit(6)
+            )
+        ).all()
+        merchants = [{"merchant": m, "total": float(t or 0), "count": int(cnt)} for m, t, cnt in rows]
+        data = {"merchants": merchants}
+        answer = (
+            "Top merchants by non-duplicate spend:\n"
+            + "\n".join(f"• {m['merchant']}: {_fmt_money(m['total'], default_currency)} ({m['count']} invoice(s))" for m in merchants)
+            if merchants
+            else "No purchase records available yet."
+        )
+
+    # 5c. Category / total spend aggregation ("How much did I spend on electronics this year?")
     elif "how much" in q_low or ("spend" in q_low or "spent" in q_low or "total" in q_low):
         intent = "spend_aggregate"
         year = _extract_year(q_low)
@@ -289,6 +356,7 @@ async def answer_purchase_question(
         stmt = select(Receipt).where(
             Receipt.user_id == user_id,
             Receipt.deleted_at.is_(None),
+            Receipt.is_duplicate.is_(False),
             Receipt.total_amount.is_not(None),
         )
         if year:

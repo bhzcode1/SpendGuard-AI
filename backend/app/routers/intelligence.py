@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.llm_adapter import check_ai_provider_health
 from app.database import get_db
 from app.deps import get_current_user
-from app.models import Product, Receipt, User
+from app.models import Product, ProductEvent, Receipt, User
 from app.schemas import IntelligenceQueryRequest, IntelligenceQueryResponse
 from app.services.intelligence import answer_purchase_question
 
@@ -25,6 +25,104 @@ router = APIRouter(prefix="/intelligence", tags=["intelligence"])
 async def get_ai_status(user: User = Depends(get_current_user)) -> dict[str, Any]:
     _ = user
     return await check_ai_provider_health()
+
+
+@router.get("/ownership-cost")
+async def get_ownership_cost(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Return factual Total Cost of Ownership (TCO) breakdown for every tracked product."""
+    today = date.today()
+    prods = list(
+        (
+            await db.execute(
+                select(Product)
+                .where(Product.user_id == user.id, Product.deleted_at.is_(None))
+                .order_by(desc(Product.purchase_price).nullslast(), desc(Product.created_at))
+            )
+        ).scalars()
+    )
+    # Single grouped queries (zero N+1)
+    doc_counts = dict(
+        (
+            await db.execute(
+                select(Receipt.product_id, func.count(Receipt.id))
+                .where(
+                    Receipt.user_id == user.id,
+                    Receipt.product_id.is_not(None),
+                    Receipt.deleted_at.is_(None),
+                )
+                .group_by(Receipt.product_id)
+            )
+        ).all()
+    )
+    ev_counts = dict(
+        (
+            await db.execute(
+                select(ProductEvent.product_id, func.count(ProductEvent.id))
+                .where(ProductEvent.user_id == user.id)
+                .group_by(ProductEvent.product_id)
+            )
+        ).all()
+    )
+
+    items: list[dict[str, Any]] = []
+    portfolio_purchase = Decimal("0.00")
+    portfolio_repairs = Decimal("0.00")
+
+    for p in prods:
+        price = p.purchase_price or Decimal("0.00")
+        repairs = p.total_repair_cost or Decimal("0.00")
+        tco = price + repairs
+        portfolio_purchase += price
+        portfolio_repairs += repairs
+
+        ownership_days = max(0, (today - p.purchase_date).days) if p.purchase_date else None
+        ownership_months = round(ownership_days / 30.44, 1) if ownership_days is not None else None
+        cost_per_month = (
+            round(float(tco) / max(1.0, ownership_months), 2)
+            if ownership_months is not None and tco > 0
+            else None
+        )
+        repair_ratio = (
+            round(float(repairs / price) * 100.0, 1)
+            if price > 0
+            else None
+        )
+        warranty_days_left = (p.warranty_expiry - today).days if p.warranty_expiry else None
+        items.append(
+            {
+                "product_id": str(p.id),
+                "name": p.name,
+                "brand": p.brand,
+                "category": p.category,
+                "currency": p.currency,
+                "purchase_date": p.purchase_date.isoformat() if p.purchase_date else None,
+                "purchase_price": float(price),
+                "total_repair_cost": float(repairs),
+                "total_cost_of_ownership": float(tco),
+                "ownership_days": ownership_days,
+                "ownership_months": ownership_months,
+                "cost_per_month": cost_per_month,
+                "repair_ratio_pct": repair_ratio,
+                "warranty_expiry": p.warranty_expiry.isoformat() if p.warranty_expiry else None,
+                "warranty_days_left": warranty_days_left,
+                "linked_documents": int(doc_counts.get(p.id, 0)),
+                "lifecycle_events": int(ev_counts.get(p.id, 0)),
+            }
+        )
+
+    return {
+        "currency": user.default_currency,
+        "portfolio": {
+            "product_count": len(items),
+            "total_purchase_value": float(portfolio_purchase),
+            "total_repair_spend": float(portfolio_repairs),
+            "total_cost_of_ownership": float(portfolio_purchase + portfolio_repairs),
+        },
+        "products": items,
+    }
 
 
 @router.post("/ask", response_model=IntelligenceQueryResponse)
