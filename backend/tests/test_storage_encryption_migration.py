@@ -95,3 +95,12 @@ def test_development_keeps_optional_storage_encryption():
 
     settings = Settings(environment="development", storage_encryption_key="")
     assert settings.storage_encryption_key == ""
+
+
+def test_unimplemented_s3_storage_backend_fails_closed():
+    import pytest
+
+    from app.config import Settings
+
+    with pytest.raises(ValueError, match="S3 is not implemented yet"):
+        Settings(storage_backend="s3")
