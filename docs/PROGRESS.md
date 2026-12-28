@@ -45,3 +45,29 @@
 | 3 | Product ownership intelligence: `GET /intelligence/ownership-cost` (factual TCO, cost/month, repair ratio, warranty remaining, grouped doc/event counts), SQL-first `gst_summary` + `top_merchants` NL intents, duplicate exclusion in spend aggregates, PG `GROUP BY` bind fix | `878ae83` | 27/27 pytest (PG16), ruff clean |
 | 4 | Web hardening & product intelligence UI: in-memory access token + HttpOnly refresh cookie (zero `localStorage` tokens), `ErrorBoundary`, AI/Ollama health card in Settings, TCO table in Intelligence, offline edit queueing + rich provenance tooltips in ReceiptDetailView | `da6cd46` | `tsc`, `vitest` 3/3, Vite build green |
 | 5 | Flutter mobile upgrade: platform secure token storage (`flutter_secure_storage` Keystore/Keychain), structured SQLite vault (`sqflite` + `sqflite_common_ffi` tests), single-flight 401 refresh lock + retry across all endpoints, server logout revocation, conflict resolution UI, extracted `AuthScreen` & `AskIntelligenceScreen` modules | `5f7f277` | `flutter test` 3/3, `flutter analyze --no-fatal-infos` clean |
+
+
+## Follow-up Production Security Hardening (2026-12-28)
+
+| Step | Summary | Commit | Verification |
+|---|---|---|---|
+| 1 | Require a valid Fernet `STORAGE_ENCRYPTION_KEY` in staging/production; development/testing remain optional | `db92f37` | Config validation test added |
+| 2 | Add dry-run-first, idempotent, atomic migration for existing local receipt blobs; refuse likely wrong-key/corrupt Fernet files | `19dbbf1` | Migration tests added for dry-run, apply, repeat, wrong key and missing key |
+| 3 | Pass encryption key into API and worker Compose services; update deployment/security and staging/production env templates with backup and migration steps | `1046afc`, `1b2fb49`, `669f8ea`, `dd54e3f`, `daac4f9` | Compose and documentation reviewed |
+| 4 | Fail closed when `STORAGE_BACKEND=s3` is selected because no S3 adapter exists; prevent silent fallback to local disk | `2108ffe` | Configuration test added |
+| 5 | Correct test lint findings reported by initial CI run | `21a22b3`, `4d031b2`, `f1938fc`, `647ae69`, `46528ba`, `df0a43b` | Superseded by step 6 |
+| 6 | Fix remaining Ruff `I001`, duplicate `app.config.app.config.Settings` reference, and `STORAGE_BACKEND='s3'` regex in `test_storage_encryption_migration.py` | `6da5ac4` | Ruff clean; 6/6 migration tests passed |
+| 7 | Two-pass preflight validation in `scripts/encrypt_storage_at_rest.py`, `B904` exception chaining, `fd_owned` cleanup guard (`SIM105`), mixed-directory wrong-key test, and `0600` mode check | `e4f8a0b` | Ruff clean (including migration script); 6/6 migration tests passed |
+| 8 | Pass `STORAGE_ENCRYPTION_KEY` to `migrate` service in `docker-compose.yml` and document requirement in header comment | `beb9381` | Prod & dev `docker compose config` verified; CI run `52228364642` green |
+
+### Review status
+- Work is on branch `hardening/require-storage-encryption` in PR [#1](https://github.com/bhzcode1/SpendGuard-AI/pull/1); it has not been merged into `main`.
+- **GitHub Actions CI run `52228364642` (commit `beb9381`) — ALL PASSING:**
+  - `backend` (1m21s, live PostgreSQL 16 + Tesseract OCR): Ruff `All checks passed!`, `alembic upgrade head` passed, `pytest -v --cov=app` **`47 passed in 19.50s` (`69%` coverage)**, AI benchmark **`97.0%` exact-match (32/33, +3.1 pp), `185.8 ms` mean (`4.91×` speedup), `8.3 ms` p50, `0` LLM tokens (100% reduction)**.
+  - `web` (21s): `npm run typecheck && npm test && npm run build` passed (local run: 3/3 `vitest`, Vite build clean in 4.06s).
+  - `mobile` (58s): `flutter pub get && flutter analyze --no-fatal-infos && flutter test` passed (local run: 3/3 tests, 0 errors/warnings, 3 `package:flutter/material.dart` deprecation infos).
+- **Local Docker Compose verification:** `docker compose config` confirmed `STORAGE_ENCRYPTION_KEY` is passed to `migrate`, `api`, and `worker` in production mode, and `docker-compose.dev.yml` overrides all three to `ENVIRONMENT=development`.
+- **Local benchmark note:** Running `python -m benchmarks.benchmark_pipeline` on a host without `tesseract-ocr` installed reduces OCR accuracy (as expected); full OCR benchmarks are verified in CI where `tesseract-ocr` is installed.
+- Live Ollama model latency/throughput benchmarking remains pending because the hosted CI environment does not run an Ollama model server.
+- Existing production data must be backed up and migrated with the documented script before enabling the new encryption requirement. Keep the Fernet key backed up and stable.
+

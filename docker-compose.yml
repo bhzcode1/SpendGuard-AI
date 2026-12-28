@@ -1,5 +1,6 @@
 # SpendGuard AI — Production-Ready Docker Compose Stack
-# REQUIRED env vars: SECRET_KEY (>=32 chars), POSTGRES_PASSWORD (strong random password).
+# REQUIRED env vars: SECRET_KEY (>=32 chars), POSTGRES_PASSWORD (strong random password),
+# STORAGE_ENCRYPTION_KEY (Fernet key in staging/production; optional in dev override).
 # Optional local AI profile: `docker compose --profile ollama up -d --build`
 
 services:
@@ -52,6 +53,7 @@ services:
       ENVIRONMENT: ${ENVIRONMENT:-production}
       SECRET_KEY: ${SECRET_KEY:?Set a strong SECRET_KEY of at least 32 characters}
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-spendguard}:${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-spendguard}
+      STORAGE_ENCRYPTION_KEY: ${STORAGE_ENCRYPTION_KEY:-}
     command: ["alembic", "upgrade", "head"]
     depends_on:
       postgres:
@@ -73,6 +75,7 @@ services:
       SECRET_KEY: ${SECRET_KEY:?Set a strong SECRET_KEY of at least 32 characters}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
       STORAGE_LOCAL_PATH: /app/storage
+      STORAGE_ENCRYPTION_KEY: ${STORAGE_ENCRYPTION_KEY:-}
       LLM_PROVIDER: ${LLM_PROVIDER:-none}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
@@ -106,6 +109,7 @@ services:
       SECRET_KEY: ${SECRET_KEY:?Set a strong SECRET_KEY of at least 32 characters}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
       STORAGE_LOCAL_PATH: /app/storage
+      STORAGE_ENCRYPTION_KEY: ${STORAGE_ENCRYPTION_KEY:-}
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
       LLM_PROVIDER: ${LLM_PROVIDER:-none}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
