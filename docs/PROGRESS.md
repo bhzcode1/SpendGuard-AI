@@ -45,3 +45,21 @@
 | 3 | Product ownership intelligence: `GET /intelligence/ownership-cost` (factual TCO, cost/month, repair ratio, warranty remaining, grouped doc/event counts), SQL-first `gst_summary` + `top_merchants` NL intents, duplicate exclusion in spend aggregates, PG `GROUP BY` bind fix | `878ae83` | 27/27 pytest (PG16), ruff clean |
 | 4 | Web hardening & product intelligence UI: in-memory access token + HttpOnly refresh cookie (zero `localStorage` tokens), `ErrorBoundary`, AI/Ollama health card in Settings, TCO table in Intelligence, offline edit queueing + rich provenance tooltips in ReceiptDetailView | `da6cd46` | `tsc`, `vitest` 3/3, Vite build green |
 | 5 | Flutter mobile upgrade: platform secure token storage (`flutter_secure_storage` Keystore/Keychain), structured SQLite vault (`sqflite` + `sqflite_common_ffi` tests), single-flight 401 refresh lock + retry across all endpoints, server logout revocation, conflict resolution UI, extracted `AuthScreen` & `AskIntelligenceScreen` modules | `5f7f277` | `flutter test` 3/3, `flutter analyze --no-fatal-infos` clean |
+
+
+## Follow-up Production Security Hardening (2026-12-28)
+
+| Step | Summary | Commit | Verification |
+|---|---|---|---|
+| 1 | Require a valid Fernet `STORAGE_ENCRYPTION_KEY` in staging/production; development/testing remain optional | `db92f37` | Config validation test added |
+| 2 | Add dry-run-first, idempotent, atomic migration for existing local receipt blobs; refuse likely wrong-key/corrupt Fernet files | `19dbbf1` | Migration tests added for dry-run, apply, repeat, wrong key and missing key |
+| 3 | Pass encryption key into API and worker Compose services; update deployment/security and staging/production env templates with backup and migration steps | `1046afc`, `1b2fb49`, `669f8ea`, `dd54e3f`, `daac4f9` | Compose and documentation reviewed |
+| 4 | Fail closed when `STORAGE_BACKEND=s3` is selected because no S3 adapter exists; prevent silent fallback to local disk | `2108ffe` | Configuration test added |
+| 5 | Correct test lint findings reported by initial CI run | `21a22b3`, `4d031b2`, `f1938fc`, `647ae69`, `46528ba`, `df0a43b` | Import ordering and unresolved type references corrected; latest full CI result still pending |
+
+### Review status
+- Work is on branch `hardening/require-storage-encryption` in draft PR [#1](https://github.com/bhzcode1/SpendGuard-AI/pull/1); it has not been merged into `main`.
+- Initial PR CI run reported Ruff import-order and undefined-name errors in the newly added test file. Those issues were corrected in subsequent commits.
+- Web and mobile jobs passed on an earlier PR run. Backend pytest did not run on that attempt because Ruff failed first. Do not treat the latest branch as fully CI-verified until a fresh backend lint, pytest, migration and benchmark run succeeds.
+- Live Ollama model latency/throughput benchmarking remains pending because the hosted CI environment does not run an Ollama model server.
+- Existing production data must be backed up and migrated with the documented script before enabling the new encryption requirement. Keep the Fernet key backed up and stable.
