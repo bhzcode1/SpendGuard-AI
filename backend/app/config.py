@@ -91,6 +91,11 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_security_invariants(self) -> Settings:
+        if self.storage_backend != "local":
+            raise ValueError(
+                "STORAGE_BACKEND='s3' is not implemented yet; use 'local' until an S3 adapter is available."
+            )
+
         if self.storage_encryption_key:
             from cryptography.fernet import Fernet
 
