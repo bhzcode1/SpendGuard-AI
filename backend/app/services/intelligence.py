@@ -93,6 +93,7 @@ async def answer_purchase_question(
             .where(
                 Receipt.user_id == user_id,
                 Receipt.deleted_at.is_(None),
+                Receipt.is_duplicate.is_(False),
                 Receipt.warranty_expiry.is_not(None),
                 Receipt.warranty_expiry >= today,
                 Receipt.warranty_expiry <= cutoff,
@@ -143,6 +144,7 @@ async def answer_purchase_question(
             .where(
                 Receipt.user_id == user_id,
                 Receipt.deleted_at.is_(None),
+                Receipt.is_duplicate.is_(False),
                 Receipt.return_deadline.is_not(None),
                 Receipt.return_deadline >= today,
             )
