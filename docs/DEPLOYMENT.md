@@ -25,9 +25,11 @@ Services exposed locally:
 - Health probes: `http://localhost:8000/health` and `/health/ready`
 
 
-## 2.1 Existing Receipt Storage Encryption
+## 1.1 Existing Receipt Storage Encryption
 
 For an existing installation that has plaintext receipt files, migrate them before enabling the new staging/production startup requirement. Do not skip this step if the storage volume already contains files.
+
+> **Environment file note:** Because `docker-compose.yml` maps `STORAGE_ENCRYPTION_KEY: ${STORAGE_ENCRYPTION_KEY:-}`, storing the key only in `backend/.env` without passing `--env-file backend/.env` will override it with an empty string. Either export `STORAGE_ENCRYPTION_KEY` in your shell or run Compose with `docker compose --env-file backend/.env ...`.
 
 1. Stop the API and worker so no file is written during migration.
 2. Take and verify a database and storage backup using the backup procedure below.
@@ -51,6 +53,8 @@ docker compose up -d api worker
 ```
 
 The migration is idempotent with the same key. It refuses to re-wrap Fernet-looking files that cannot be decrypted, which usually indicates a wrong key or damaged ciphertext. Keep the key stable and backed up; key rotation requires a separate decrypt/re-encrypt operation. Never run the migration without a verified backup.
+
+> **Backup hygiene:** Backups created *before* running this migration contain plaintext invoice files. Once the encrypted deployment is verified, take a fresh encrypted-storage backup and securely purge or encrypt any legacy plaintext backup archives according to your retention policy.
 
 ## 2. Database Migrations
 

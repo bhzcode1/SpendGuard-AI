@@ -10,7 +10,7 @@ SpendGuard AI turns physical receipts, scanned documents, digital PDFs, and emai
 - **Product Lifecycle Intelligence** — Links original purchase invoices, warranties, return deadlines, service visits, and repair bills into one ownership timeline with auto-summed repair spend, grounded replacement insights, and downloadable **Warranty Claim Packets**.
 - **SQL-First Personal Purchase Intelligence** — Natural-language questions (*"Where did I buy my laptop?"*, *"How much did I spend on electronics this year?"*, *"Which products have warranties expiring soon?"*) route through a parameterized SQL planner over PostgreSQL `tsvector` + `pg_trgm` GIN indexes — **0 LLM tokens**, sub-25ms, exact citations.
 - **Offline-First & Conflict-Safe Sync** — IndexedDB (Web) and local persistent queue (Flutter Mobile) with idempotent uploads, delta pull, optimistic concurrency (`sync_version`), and explicit side-by-side conflict resolution (never silently overwriting edits).
-- **Hardened Security & Privacy** — Argon2id hashing, 15m JWT + rotating refresh tokens with **family reuse revocation**, strict multi-tenant `user_id` isolation, magic-byte MIME verification, optional Fernet encryption at rest, SSRF-guarded IMAP import, PII redaction, append-only audit logs, GDPR/DPDP JSON/CSV export, and cascading account erasure.
+- **Hardened Security & Privacy** — Argon2id hashing, 15m JWT + rotating refresh tokens with **family reuse revocation**, strict multi-tenant `user_id` isolation, magic-byte MIME verification, mandatory Fernet encryption at rest in staging/production (optional in dev/test), SSRF-guarded IMAP import, PII redaction, append-only audit logs, GDPR/DPDP JSON/CSV export, and cascading account erasure.
 
 ## Measured Performance Benchmarks (Phase 4)
 
@@ -42,6 +42,7 @@ Full methodology & raw results: [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
 ```bash
 export SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
 export POSTGRES_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+export STORAGE_ENCRYPTION_KEY="$(python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
 docker compose up -d --build
 ```
 
