@@ -116,6 +116,10 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "CORS_ORIGINS must not contain wildcard '*' when credentials are enabled in staging/production."
                 )
+            if not self.storage_encryption_key:
+                raise ValueError(
+                    "STORAGE_ENCRYPTION_KEY is required in staging/production to encrypt stored invoices at rest."
+                )
         if self.environment == "production" and self.debug:
             raise ValueError("DEBUG must be false in production.")
         return self
