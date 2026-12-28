@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import os
+import pathlib
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 from cryptography.fernet import Fernet
@@ -11,10 +11,10 @@ from cryptography.fernet import Fernet
 from app.config import Settings
 
 
-SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "encrypt_storage_at_rest.py"
+SCRIPT = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "encrypt_storage_at_rest.py"
 
 
-def _run(root: Path, key: str, *args: str) -> subprocess.CompletedProcess[str]:
+def _run(root: pathlib.Path, key: str, *args: str) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     env["STORAGE_ENCRYPTION_KEY"] = key
     env["STORAGE_LOCAL_PATH"] = str(root)
@@ -27,7 +27,7 @@ def _run(root: Path, key: str, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_storage_migration_dry_run_and_apply_are_idempotent(tmp_path: Path):
+def test_storage_migration_dry_run_and_apply_are_idempotent(tmp_path: pathlib.Path):
     key = Fernet.generate_key().decode()
     original = b"private receipt content\nTotal: 1250.00\n"
     blob = tmp_path / "user" / "receipt.pdf"
