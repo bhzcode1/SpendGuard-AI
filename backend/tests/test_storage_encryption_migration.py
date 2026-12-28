@@ -28,7 +28,7 @@ def _run(root: pathlib.Path, key: str, *args: str) -> subprocess.CompletedProces
 
 
 def test_storage_migration_dry_run_and_apply_are_idempotent(tmp_path: pathlib.Path):
-    key = Fernet.generate_key().decode()
+    key = cryptography.fernet.Fernet.generate_key().decode()
     original = b"private receipt content\nTotal: 1250.00\n"
     blob = tmp_path / "user" / "receipt.pdf"
     blob.parent.mkdir()
@@ -51,8 +51,8 @@ def test_storage_migration_dry_run_and_apply_are_idempotent(tmp_path: pathlib.Pa
 
 
 def test_storage_migration_refuses_wrong_key_without_modifying_file(tmp_path: pathlib.Path):
-    correct_key = Fernet.generate_key().decode()
-    wrong_key = Fernet.generate_key().decode()
+    correct_key = cryptography.fernet.Fernet.generate_key().decode()
+    wrong_key = cryptography.fernet.Fernet.generate_key().decode()
     blob = tmp_path / "receipt.pdf"
     blob.write_bytes(Fernet(correct_key.encode()).encrypt(b"receipt"))
     before = blob.read_bytes()
