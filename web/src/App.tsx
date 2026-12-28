@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { api, clearStoredTokens, daysUntil, formatMoney, tryRefresh } from "./api";
 import { HorizontalBreakdown, MonthlySpendChart } from "./components/Charts";
+import { getActiveReturns, getActiveWarranties } from "./deadlines";
 import { offlineStore } from "./offline";
 import type {
   AnalyticsData,
@@ -246,13 +247,9 @@ export default function App() {
     return true;
   });
 
-  const expiringWarranties = receipts
-    .filter((r) => r.warranty_expiry && (daysUntil(r.warranty_expiry) ?? -1) >= 0)
-    .sort((a, b) => (a.warranty_expiry || "").localeCompare(b.warranty_expiry || ""));
+  const expiringWarranties = getActiveWarranties(receipts);
 
-  const upcomingReturns = receipts
-    .filter((r) => r.return_deadline && (daysUntil(r.return_deadline) ?? -1) >= 0)
-    .sort((a, b) => (a.return_deadline || "").localeCompare(b.return_deadline || ""));
+  const upcomingReturns = getActiveReturns(receipts);
 
   const pageTitle: Record<Page, string> = {
     dashboard: "Dashboard",
