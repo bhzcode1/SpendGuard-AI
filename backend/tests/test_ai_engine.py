@@ -291,3 +291,26 @@ def test_evidence_grounding_flags_hallucinated_llm_fields():
     assert _should_escalate_to_llm(Settings(llm_provider="ollama", llm_api_key="")) is True
     assert _should_escalate_to_llm(Settings(llm_provider="openai_compatible", llm_api_key="")) is False
     assert _should_escalate_to_llm(Settings(llm_provider="none", llm_api_key="abc")) is False
+
+
+def test_tier0_classifies_split_ac_as_appliances_and_repair_doc():
+    ac_text = (
+        "Croma Infiniti Retail Ltd\n"
+        "TAX INVOICE\n"
+        "LG 1.5 Ton 5 Star Dual Inverter Split AC 8415 1 47200.00\n"
+        "Grand Total: INR 47200.00\n"
+    )
+    ac_res = extract_tier0(ac_text)
+    assert ac_res.merchant_name == "Croma"
+    assert ac_res.category == "Appliances"
+
+    repair_text = (
+        "Dell Authorized Service Center Bengaluru\n"
+        "REPAIR INVOICE\n"
+        "Display hinge replacement service 9987 1 14500.00\n"
+        "Grand Total: INR 14500.00\n"
+    )
+    repair_res = extract_tier0(repair_text)
+    assert repair_res.doc_type == "repair"
+    assert repair_res.category == "Repairs & Service"
+
