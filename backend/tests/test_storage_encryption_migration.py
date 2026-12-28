@@ -54,7 +54,7 @@ def test_storage_migration_refuses_wrong_key_without_modifying_file(tmp_path: pa
     correct_key = cryptography.fernet.Fernet.generate_key().decode()
     wrong_key = cryptography.fernet.Fernet.generate_key().decode()
     blob = tmp_path / "receipt.pdf"
-    blob.write_bytes(Fernet(correct_key.encode()).encrypt(b"receipt"))
+    blob.write_bytes(cryptography.fernet.Fernet(correct_key.encode()).encrypt(b"receipt"))
     before = blob.read_bytes()
 
     result = _run(tmp_path, wrong_key, "--apply")
@@ -63,7 +63,7 @@ def test_storage_migration_refuses_wrong_key_without_modifying_file(tmp_path: pa
     assert blob.read_bytes() == before
 
 
-def test_storage_migration_requires_key(tmp_path: Path):
+def test_storage_migration_requires_key(tmp_path: pathlib.Path):
     env = os.environ.copy()
     env.pop("STORAGE_ENCRYPTION_KEY", None)
     result = subprocess.run(
