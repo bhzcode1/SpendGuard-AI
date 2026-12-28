@@ -5,10 +5,10 @@ import pathlib
 import subprocess
 import sys
 
+import cryptography.fernet
 import pytest
-from cryptography.fernet import Fernet
 
-from app.config import Settings
+import app.config
 
 
 SCRIPT = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "encrypt_storage_at_rest.py"
@@ -43,14 +43,14 @@ def test_storage_migration_dry_run_and_apply_are_idempotent(tmp_path: pathlib.Pa
     assert applied.returncode == 0, applied.stderr
     assert "Encrypted: 1 file(s)" in applied.stdout
     assert blob.read_bytes() != original
-    assert Fernet(key.encode()).decrypt(blob.read_bytes()) == original
+    assert cryptography.fernet.Fernet(key.encode()).decrypt(blob.read_bytes()) == original
 
     repeated = _run(tmp_path, key, "--apply")
     assert repeated.returncode == 0, repeated.stderr
     assert "Encrypted: 0 file(s); already encrypted: 1 file(s)" in repeated.stdout
 
 
-def test_storage_migration_refuses_wrong_key_without_modifying_file(tmp_path: Path):
+def test_storage_migration_refuses_wrong_key_without_modifying_file(tmp_path: pathlib.Path):
     correct_key = Fernet.generate_key().decode()
     wrong_key = Fernet.generate_key().decode()
     blob = tmp_path / "receipt.pdf"
@@ -80,7 +80,7 @@ def test_storage_migration_requires_key(tmp_path: Path):
 def test_staging_and_production_require_storage_encryption_key():
     for environment in ("staging", "production"):
         with pytest.raises(ValueError, match="STORAGE_ENCRYPTION_KEY is required"):
-            Settings(
+            app.config.Settings(
                 environment=environment,
                 secret_key="s" * 64,
                 database_url="postgresql+asyncpg://spendguard:strong-password@db:5432/spendguard",
