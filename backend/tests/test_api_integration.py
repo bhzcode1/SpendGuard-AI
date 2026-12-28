@@ -208,8 +208,21 @@ async def test_full_e2e_lifecycle_intelligence_sync_and_tenant_isolation(client:
     q2 = (await client.post("/api/v1/intelligence/ask", headers=ha, json={"question": "How much did I spend on electronics this year?"})).json()
     assert q2["intent"] == "spend_aggregate" and q2["data"]["total_amount"] >= 118000.0
 
+    dup_id = dup_up.json()["id"]
     q3 = (await client.post("/api/v1/intelligence/ask", headers=ha, json={"question": "Which products have warranties expiring soon?"})).json()
-    assert q3["intent"] == "warranty_expiring" and q3["data"]["count"] >= 1
+    assert q3["intent"] == "warranty_expiring" and q3["data"]["count"] == 1
+    assert all(c["id"] != dup_id for c in q3["citations"])
+
+    q_ret = (await client.post("/api/v1/intelligence/ask", headers=ha, json={"question": "Upcoming return deadlines"})).json()
+    assert q_ret["intent"] == "return_deadlines"
+    assert all(c["id"] != dup_id for c in q_ret["citations"])
+
+    alerts = (await client.get("/api/v1/intelligence/alerts", headers=ha, params={"warranty_days": 365, "return_days": 30})).json()
+    assert any(x["id"] == rid for x in alerts["warranties_expiring"])
+    assert all(x["id"] != dup_id for x in alerts["warranties_expiring"])
+    assert any(x["id"] == rid for x in alerts["returns_expiring"])
+    assert all(x["id"] != dup_id for x in alerts["returns_expiring"])
+    assert any(x["id"] == dup_id for x in alerts["duplicates"])
 
     q4 = (await client.post("/api/v1/intelligence/ask", headers=ha, json={"question": "How much have I spent repairing my laptop?"})).json()
     assert q4["intent"] == "repair_spend" and q4["data"]["total_repair_cost"] == 14500.0
