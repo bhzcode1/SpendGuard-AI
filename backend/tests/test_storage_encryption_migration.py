@@ -42,6 +42,7 @@ def test_storage_migration_dry_run_and_apply_are_idempotent(tmp_path: pathlib.Pa
     assert applied.returncode == 0, applied.stderr
     assert "Encrypted: 1 file(s)" in applied.stdout
     assert blob.read_bytes() != original
+    assert (blob.stat().st_mode & 0o777) == 0o600
     assert cryptography.fernet.Fernet(key.encode()).decrypt(blob.read_bytes()) == original
 
     repeated = _run(tmp_path, key, "--apply")
@@ -52,14 +53,17 @@ def test_storage_migration_dry_run_and_apply_are_idempotent(tmp_path: pathlib.Pa
 def test_storage_migration_refuses_wrong_key_without_modifying_file(tmp_path: pathlib.Path):
     correct_key = cryptography.fernet.Fernet.generate_key().decode()
     wrong_key = cryptography.fernet.Fernet.generate_key().decode()
-    blob = tmp_path / "receipt.pdf"
-    blob.write_bytes(cryptography.fernet.Fernet(correct_key.encode()).encrypt(b"receipt"))
-    before = blob.read_bytes()
+    plaintext = tmp_path / "a_plain.pdf"
+    plaintext.write_bytes(b"plaintext receipt")
+    encrypted = tmp_path / "b_encrypted.pdf"
+    encrypted.write_bytes(cryptography.fernet.Fernet(correct_key.encode()).encrypt(b"receipt"))
+    encrypted_before = encrypted.read_bytes()
 
     result = _run(tmp_path, wrong_key, "--apply")
     assert result.returncode == 2
     assert "check the key" in result.stderr
-    assert blob.read_bytes() == before
+    assert plaintext.read_bytes() == b"plaintext receipt"
+    assert encrypted.read_bytes() == encrypted_before
 
 
 def test_storage_migration_requires_key(tmp_path: pathlib.Path):
