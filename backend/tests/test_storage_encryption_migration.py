@@ -72,3 +72,26 @@ def test_storage_migration_requires_key(tmp_path: Path):
     )
     assert result.returncode == 2
     assert "Set STORAGE_ENCRYPTION_KEY" in result.stderr
+
+
+def test_staging_and_production_require_storage_encryption_key():
+    import pytest
+
+    from app.config import Settings
+
+    for environment in ("staging", "production"):
+        with pytest.raises(ValueError, match="STORAGE_ENCRYPTION_KEY is required"):
+            Settings(
+                environment=environment,
+                secret_key="s" * 64,
+                database_url="postgresql+asyncpg://spendguard:strong-password@db:5432/spendguard",
+                cors_origins="https://app.example.com",
+                storage_encryption_key="",
+            )
+
+
+def test_development_keeps_optional_storage_encryption():
+    from app.config import Settings
+
+    settings = Settings(environment="development", storage_encryption_key="")
+    assert settings.storage_encryption_key == ""
