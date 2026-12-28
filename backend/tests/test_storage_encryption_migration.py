@@ -10,7 +10,6 @@ import pytest
 
 import app.config
 
-
 SCRIPT = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "encrypt_storage_at_rest.py"
 
 
@@ -80,7 +79,7 @@ def test_storage_migration_requires_key(tmp_path: pathlib.Path):
 def test_staging_and_production_require_storage_encryption_key():
     for environment in ("staging", "production"):
         with pytest.raises(ValueError, match="STORAGE_ENCRYPTION_KEY is required"):
-            app.config.app.config.Settings(
+            app.config.Settings(
                 environment=environment,
                 secret_key="s" * 64,
                 database_url="postgresql+asyncpg://spendguard:strong-password@db:5432/spendguard",
@@ -95,5 +94,5 @@ def test_development_keeps_optional_storage_encryption():
 
 
 def test_unimplemented_s3_storage_backend_fails_closed():
-    with pytest.raises(ValueError, match="S3 is not implemented yet"):
+    with pytest.raises(ValueError, match="STORAGE_BACKEND='s3' is not implemented yet"):
         app.config.Settings(storage_backend="s3")
