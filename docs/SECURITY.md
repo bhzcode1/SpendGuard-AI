@@ -13,7 +13,7 @@ Last audited: 2026-12-27 (Part 3 Step 2).
 | File Upload Hardening | Magic-byte MIME verification (rejects ELF/EXE/null-byte spoofing), stream-bounded 20 MB limit (`413`), randomized UUID keys, path-traversal `relative_to` check, `0600` file permissions | Verified in `test_security_negative.py` |
 | File Download Isolation | `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox; default-src 'none'`, sanitized `Content-Disposition` filename | Verified in `test_security_negative.py` |
 | CSV Formula Injection Defense | Neutralizes leading `=`, `+`, `-`, `@`, `\t`, `\r` via `_csv_safe` + `nosniff` | Verified in `test_api_integration.py` |
-| Encryption at Rest | Optional Fernet symmetric blob encryption (`STORAGE_ENCRYPTION_KEY`) for stored original invoices | Supported in `storage.py` |
+| Encryption at Rest | Fernet encryption for stored original invoices; `STORAGE_ENCRYPTION_KEY` is mandatory in staging/production and optional in development/testing | Enforced by `config.py`; migration covered by `scripts/encrypt_storage_at_rest.py` |
 | SSRF Protection | IMAP email import restricted to explicit `IMAP_ALLOWED_HOSTS` allowlist | Automated `169.254.169.254` rejection test (`400`) |
 | PII Protection & Log Redaction | Emails, phones, cards, PAN redacted before Tier 2 LLM calls; `structlog` processor redacts `password`, `token`, `authorization`, `cookie`, `api_key`, `raw_text` | Verified in `test_ai_engine.py` & `test_observability.py` |
 | Rate Limiting | Sliding-window per-IP limiter (`20/min` on login/register, `120/min` general API) with `Retry-After` | Active in `middleware.py` |
@@ -43,7 +43,7 @@ Last audited: 2026-12-27 (Part 3 Step 2).
 
 ## Remaining Production Hardening Recommendations
 - Terminate TLS at a reverse proxy (Caddy / Cloudflare / AWS ALB) and enforce HTTPS redirects.
-- Enable `STORAGE_ENCRYPTION_KEY` (Fernet) or migrate `StorageBackend` to AWS S3 / GCS with KMS encryption.
+- For existing installations, stop API/workers, back up storage, and run the documented idempotent Fernet migration before enabling the staging/production startup requirement. Keep the encryption key in a secret manager and maintain a protected backup.
 - Configure `REDIS_URL` when running multiple API replicas to share distributed rate-limiting state.
 - Set a strong `METRICS_TOKEN` in `staging`/`production` before exposing Prometheus scraping internally.
 - Consider encrypted SQLite (`sqlcipher`) on mobile devices if storing high-sensitivity invoices offline.
