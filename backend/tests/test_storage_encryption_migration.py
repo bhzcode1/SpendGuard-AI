@@ -5,7 +5,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from cryptography.fernet import Fernet
+
+from app.config import Settings
 
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "encrypt_storage_at_rest.py"
@@ -75,10 +78,6 @@ def test_storage_migration_requires_key(tmp_path: Path):
 
 
 def test_staging_and_production_require_storage_encryption_key():
-    import pytest
-
-    from app.config import Settings
-
     for environment in ("staging", "production"):
         with pytest.raises(ValueError, match="STORAGE_ENCRYPTION_KEY is required"):
             Settings(
@@ -91,16 +90,10 @@ def test_staging_and_production_require_storage_encryption_key():
 
 
 def test_development_keeps_optional_storage_encryption():
-    from app.config import Settings
-
     settings = Settings(environment="development", storage_encryption_key="")
     assert settings.storage_encryption_key == ""
 
 
 def test_unimplemented_s3_storage_backend_fails_closed():
-    import pytest
-
-    from app.config import Settings
-
     with pytest.raises(ValueError, match="S3 is not implemented yet"):
         Settings(storage_backend="s3")
