@@ -4,6 +4,8 @@ import {
   ArrowLeft,
   CheckCircle2,
   Download,
+  FileText,
+  Printer,
   RefreshCw,
   ShieldCheck,
   Trash2,
@@ -28,6 +30,7 @@ export function ReceiptDetailView({
   const [receipt, setReceipt] = useState<ReceiptDetail | null>(null);
   const [form, setForm] = useState<Record<string, string>>({});
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [docTab, setDocTab] = useState<"original" | "formatted" | "raw">("original");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -262,21 +265,159 @@ export function ReceiptDetailView({
       <div className="split-detail">
         <div className="stack">
           <div className="card" style={{ padding: 14 }}>
-            <div className="card-header" style={{ marginBottom: 10 }}>
-              <span className="card-title">Immutable Original Document</span>
-              <span className="card-sub">{receipt.mime_type}</span>
+            <div className="card-header" style={{ marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
+              <span className="card-title">Bill Format &amp; Original Image</span>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${docTab === "original" ? "btn-primary" : "btn-secondary"}`}
+                  onClick={() => setDocTab("original")}
+                >
+                  Original ({receipt.mime_type.startsWith("image/") ? "IMG" : receipt.mime_type === "application/pdf" ? "PDF" : "DOC"})
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${docTab === "formatted" ? "btn-primary" : "btn-secondary"}`}
+                  onClick={() => setDocTab("formatted")}
+                >
+                  <FileText size={13} /> Bill Format
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${docTab === "raw" ? "btn-primary" : "btn-secondary"}`}
+                  onClick={() => setDocTab("raw")}
+                >
+                  Raw Text
+                </button>
+                {docTab === "formatted" && (
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.print()}>
+                    <Printer size={13} /> Print
+                  </button>
+                )}
+              </div>
             </div>
-            <div className="doc-preview-box">
-              {previewUrl && receipt.mime_type.startsWith("image/") ? (
-                <img src={previewUrl} alt={receipt.original_filename} />
-              ) : previewUrl && receipt.mime_type === "application/pdf" ? (
-                <iframe src={previewUrl} title="Invoice PDF preview" />
-              ) : (
+
+            {docTab === "original" && (
+              <div className="doc-preview-box">
+                {previewUrl && receipt.mime_type.startsWith("image/") ? (
+                  <img src={previewUrl} alt={receipt.original_filename} />
+                ) : previewUrl && receipt.mime_type === "application/pdf" ? (
+                  <iframe src={previewUrl} title="Invoice PDF preview" />
+                ) : (
+                  <pre style={{ padding: 16, fontSize: 12, whiteSpace: "pre-wrap", maxHeight: 540, overflow: "auto", width: "100%", margin: 0, fontFamily: "var(--font-mono)" }}>
+                    {receipt.raw_text || "No text preview available."}
+                  </pre>
+                )}
+              </div>
+            )}
+
+            {docTab === "formatted" && (
+              <div
+                style={{
+                  border: "1px solid var(--border)",
+                  borderRadius: 10,
+                  padding: 18,
+                  background: "var(--surface)",
+                  fontSize: 13,
+                  lineHeight: 1.5,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "1px solid var(--border)", paddingBottom: 12, marginBottom: 12 }}>
+                  <div>
+                    <div style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: 0.8, color: "var(--text-muted)" }}>
+                      {receipt.doc_type === "repair" ? "Repair / Service Invoice" : "Tax Invoice Summary"}
+                    </div>
+                    <div style={{ fontSize: 17, fontWeight: 700, marginTop: 2 }}>{receipt.merchant_name || receipt.original_filename}</div>
+                    {receipt.merchant_gstin && (
+                      <div className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                        GSTIN: {receipt.merchant_gstin} {receipt.gstin_valid ? "✓" : ""}
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ textAlign: "right" }}>
+                    <div className="mono" style={{ fontWeight: 600 }}>{receipt.invoice_number || "—"}</div>
+                    <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{receipt.purchase_date || "Date not recorded"}</div>
+                    <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{receipt.category}</div>
+                  </div>
+                </div>
+
+                {receipt.items.length > 0 ? (
+                  <div className="table-wrap" style={{ marginBottom: 12 }}>
+                    <table className="data-table">
+                      <thead>
+                        <tr><th>Item</th><th>HSN</th><th>Qty</th><th style={{ textAlign: "right" }}>Amount</th></tr>
+                      </thead>
+                      <tbody>
+                        {receipt.items.map((it, idx) => (
+                          <tr key={it.id || idx} style={{ cursor: "default" }}>
+                            <td>{it.description}</td>
+                            <td className="mono">{it.hsn_sac || "—"}</td>
+                            <td className="tabular">{it.quantity}</td>
+                            <td className="tabular" style={{ textAlign: "right" }}>{formatMoney(it.line_total, receipt.currency)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 12, fontStyle: "italic" }}>
+                    No itemized line items extracted from this document.
+                  </div>
+                )}
+
+                <div style={{ borderTop: "1px dashed var(--border)", paddingTop: 10, display: "grid", gap: 4, maxWidth: 260, marginLeft: "auto" }}>
+                  {receipt.subtotal && (
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}>
+                      <span style={{ color: "var(--text-muted)" }}>Subtotal</span>
+                      <span className="tabular">{formatMoney(receipt.subtotal, receipt.currency)}</span>
+                    </div>
+                  )}
+                  {receipt.cgst_amount && (
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}>
+                      <span style={{ color: "var(--text-muted)" }}>CGST</span>
+                      <span className="tabular">{formatMoney(receipt.cgst_amount, receipt.currency)}</span>
+                    </div>
+                  )}
+                  {receipt.sgst_amount && (
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}>
+                      <span style={{ color: "var(--text-muted)" }}>SGST</span>
+                      <span className="tabular">{formatMoney(receipt.sgst_amount, receipt.currency)}</span>
+                    </div>
+                  )}
+                  {receipt.igst_amount && (
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}>
+                      <span style={{ color: "var(--text-muted)" }}>IGST</span>
+                      <span className="tabular">{formatMoney(receipt.igst_amount, receipt.currency)}</span>
+                    </div>
+                  )}
+                  {receipt.tax_total && !receipt.cgst_amount && !receipt.igst_amount && (
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}>
+                      <span style={{ color: "var(--text-muted)" }}>Tax / GST</span>
+                      <span className="tabular">{formatMoney(receipt.tax_total, receipt.currency)}</span>
+                    </div>
+                  )}
+                  <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700, fontSize: 15, borderTop: "1px solid var(--border)", paddingTop: 6, marginTop: 4 }}>
+                    <span>Grand Total</span>
+                    <span className="tabular">{formatMoney(receipt.total_amount, receipt.currency)}</span>
+                  </div>
+                </div>
+
+                <div style={{ marginTop: 14, paddingTop: 10, borderTop: "1px solid var(--border)", fontSize: 12, color: "var(--text-muted)", display: "flex", flexWrap: "wrap", gap: 14 }}>
+                  <span>Payment: {receipt.payment_method || "Not recorded"}</span>
+                  <span>Serial: {receipt.serial_number || "—"}</span>
+                  <span>Warranty: {receipt.warranty_expiry || "Not documented"}</span>
+                  <span>Return by: {receipt.return_deadline || "Not documented"}</span>
+                </div>
+              </div>
+            )}
+
+            {docTab === "raw" && (
+              <div className="doc-preview-box">
                 <pre style={{ padding: 16, fontSize: 12, whiteSpace: "pre-wrap", maxHeight: 540, overflow: "auto", width: "100%", margin: 0, fontFamily: "var(--font-mono)" }}>
-                  {receipt.raw_text || "No text preview available."}
+                  {receipt.raw_text || "No OCR text extracted."}
                 </pre>
-              )}
-            </div>
+              </div>
+            )}
           </div>
 
           <div className="card">
