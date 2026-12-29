@@ -30,6 +30,7 @@ import type {
 } from "./types";
 import { AuthView } from "./views/AuthView";
 import { IntelligenceView } from "./views/IntelligenceView";
+import { LandingView } from "./views/LandingView";
 import { ProductsView } from "./views/ProductsView";
 import { ReceiptDetailView } from "./views/ReceiptDetailView";
 import { SettingsView } from "./views/SettingsView";
@@ -49,6 +50,7 @@ type Page =
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [booting, setBooting] = useState(true);
+  const [authScreen, setAuthScreen] = useState<"landing" | "login" | "register">("landing");
   const [page, setPage] = useState<Page>("dashboard");
   const [selectedReceiptId, setSelectedReceiptId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -197,6 +199,7 @@ export default function App() {
     clearStoredTokens();
     await offlineStore.clearAll();
     setUser(null);
+    setAuthScreen("landing");
     setPage("dashboard");
   }
 
@@ -220,7 +223,23 @@ export default function App() {
   }
 
   if (!user) {
-    return <AuthView onAuth={(u) => setUser(u)} />;
+    if (authScreen === "landing") {
+      return (
+        <LandingView
+          theme={theme}
+          onToggleTheme={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
+          onSignIn={() => setAuthScreen("login")}
+          onGetStarted={() => setAuthScreen("register")}
+        />
+      );
+    }
+    return (
+      <AuthView
+        initialMode={authScreen}
+        onBack={() => setAuthScreen("landing")}
+        onAuth={(u) => setUser(u)}
+      />
+    );
   }
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;

@@ -8,3 +8,5 @@ import tempfile
 os.environ.setdefault("ENVIRONMENT", "testing")
 os.environ.setdefault("STORAGE_LOCAL_PATH", tempfile.mkdtemp(prefix="spendguard_pytest_"))
 os.environ.setdefault("ENABLE_EMBEDDED_WORKER", "false")
+os.environ["LLM_PROVIDER"] = "none"
+os.environ["METRICS_TOKEN"] = ""

@@ -1,10 +1,18 @@
 import { useState, type FormEvent } from "react";
-import { CheckCircle2, ShieldCheck } from "lucide-react";
+import { ArrowLeft, CheckCircle2, ShieldCheck } from "lucide-react";
 import { api, setStoredTokens } from "../api";
 import type { User } from "../types";
 
-export function AuthView({ onAuth }: { onAuth: (user: User) => void }) {
-  const [mode, setMode] = useState<"login" | "register">("login");
+export function AuthView({
+  onAuth,
+  initialMode = "login",
+  onBack,
+}: {
+  onAuth: (user: User) => void;
+  initialMode?: "login" | "register";
+  onBack?: () => void;
+}) {
+  const [mode, setMode] = useState<"login" | "register">(initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
@@ -73,6 +81,16 @@ export function AuthView({ onAuth }: { onAuth: (user: User) => void }) {
 
       <div className="auth-form-panel">
         <div className="auth-card">
+          {onBack && (
+            <button
+              id="auth-back-home"
+              type="button"
+              onClick={onBack}
+              className="auth-back-link"
+            >
+              <ArrowLeft size={14} /> Back to SpendGuard AI
+            </button>
+          )}
           <h2>{mode === "login" ? "Sign in to SpendGuard" : "Create your account"}</h2>
           <p className="auth-subtitle">
             {mode === "login"
