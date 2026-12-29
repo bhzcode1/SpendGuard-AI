@@ -47,5 +47,13 @@ Measured under `ENVIRONMENT=testing` (`NullPool`, which opens a fresh TCP connec
 | `POST /api/v1/intelligence/ask` (SQL-first NL) | 39.9 ms | 157.1 ms | 157.1 ms |
 | `GET /api/v1/intelligence/ownership-cost` (TCO graph) | 45.7 ms | 58.0 ms | 58.0 ms |
 
-### Pending External Benchmark
-- **Ollama live model latency & token throughput** (`qwen2.5:3b`, `qwen2.5:1.5b`, etc.): Ollama is not installed on this VM; HTTP contract, JSON validation, fallback model, timeout, and circuit-breaker logic are verified via `httpx.MockTransport` tests in `backend/tests/test_ai_providers.py`.
+### Live Ollama Inference Benchmark (2026-12-29, `qwen2.5:3b` on 4 vCPU CPU)
+Executed via `app.ai.llm_adapter.escalate_to_llm` against `ollama/ollama:latest` Docker container (`127.0.0.1:11434`, `keep_alive=5m`, messy abbreviated Indian GST invoice):
+
+| Run | Targeted Fields | Wall Latency | Tokens | Cost | Field Accuracy |
+|---|---:|---:|---:|---:|---|
+| Cold (includes 1.9 GB model load) | 7 | 40,549.6 ms | 331 | $0.00 | 7/7 exact |
+| Warm (model hot in RAM) | 3 | 10,879.3 ms | 249 | $0.00 | 3/3 exact |
+
+- Targeted-field prompt cut token usage **24.8%** (`331 → 249`) when Tier 0 had already extracted most fields.
+- Tier 0 deterministic extraction remains the primary path (~30 ms p50, 0 tokens); Ollama only triggers on low-confidence scans below `AI_ESCALATION_CONFIDENCE_THRESHOLD=0.72`.
