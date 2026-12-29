@@ -16,6 +16,7 @@ export function UploadView({
   onNotify: (msg: string) => void;
 }) {
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [drag, setDrag] = useState(false);
   const [docType, setDocType] = useState("purchase");
@@ -117,8 +118,27 @@ export function UploadView({
             <option value="warranty">Warranty certificate</option>
             <option value="refund">Refund / credit note</option>
           </select>
+          <input
+            ref={photoInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            style={{ display: "none" }}
+            onChange={(e) => {
+              if (e.target.files) processFiles(Array.from(e.target.files));
+              e.target.value = "";
+            }}
+          />
+          <button
+            id="take-photo-btn"
+            type="button"
+            className="btn btn-primary"
+            onClick={() => photoInputRef.current?.click()}
+          >
+            <Camera size={15} /> Take Photo
+          </button>
           <button id="open-camera-btn" type="button" className="btn btn-secondary" onClick={openCamera}>
-            <Camera size={15} /> Scan with camera
+            <Camera size={15} /> Live Scanner
           </button>
         </div>
       </div>
