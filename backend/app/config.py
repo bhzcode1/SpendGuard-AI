@@ -44,11 +44,18 @@ class Settings(BaseSettings):
     # Optional Redis
     redis_url: str = ""
 
-    # Storage
+    # Storage (local disk or Cloudflare R2 / S3-compatible)
     storage_backend: Literal["local", "s3"] = "local"
     storage_local_path: str = "./storage"
     storage_max_upload_bytes: int = 20 * 1024 * 1024  # 20 MB
-    storage_encryption_key: str = ""  # Optional Fernet key for at-rest blob encryption
+    storage_encryption_key: str = ""  # Optional Fernet key for client-side at-rest blob encryption
+    s3_endpoint_url: str = ""  # R2: https://<ACCOUNT_ID>.r2.cloudflarestorage.com
+    s3_bucket: str = ""
+    s3_region: str = "auto"
+    s3_access_key_id: str = ""
+    s3_secret_access_key: str = ""
+    s3_key_prefix: str = "receipts"
+    s3_sse: str = ""  # Optional server-side encryption e.g. AES256
 
     # CORS
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173"
