@@ -1,0 +1,576 @@
+/* ==========================================================================
+   SpendGuard AI — Executive Cockpit Dashboard
+   Unified warm cream / deep espresso / maroon / brushed bronze aesthetic,
+   drawing telemetry clarity from cockpit monitor dashboards.
+   ========================================================================== */
+
+.sg-dash {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sg-dash > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* ---- Espresso Cockpit Hero Banner ---- */
+.sg-hero-band {
+  position: relative;
+  border-radius: 18px;
+  padding: 22px 24px;
+  min-width: 0;
+  max-width: 100%;
+  background: radial-gradient(circle at 86% 18%, rgba(185, 138, 85, 0.2), transparent 46%),
+    linear-gradient(135deg, #2e1816 0%, #241210 100%);
+  color: #efe6d8;
+  border: 1px solid rgba(239, 230, 216, 0.14);
+  box-shadow: 0 18px 40px rgba(27, 22, 19, 0.16);
+  display: grid;
+  gap: 18px;
+  overflow: hidden;
+}
+
+.sg-hero-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.sg-hero-eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.sg-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(185, 138, 85, 0.18);
+  border: 1px solid rgba(185, 138, 85, 0.34);
+  color: #e6be8a;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.sg-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #6cc47f;
+  box-shadow: 0 0 8px rgba(108, 196, 127, 0.8);
+}
+
+.sg-live-dot.warn {
+  background: #f0b45e;
+  box-shadow: 0 0 8px rgba(240, 180, 94, 0.7);
+}
+
+.sg-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(239, 230, 216, 0.08);
+  color: rgba(239, 230, 216, 0.78);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+.sg-hero-band h1 {
+  color: #efe6d8;
+  font-size: clamp(22px, 2.5vw, 28px);
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+
+.sg-hero-sub {
+  margin-top: 4px;
+  color: rgba(239, 230, 216, 0.68);
+  font-size: 13.5px;
+}
+
+.sg-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  align-items: center;
+}
+
+.sg-btn-cream {
+  background: #efe6d8;
+  color: #2e1816;
+  border: 1px solid transparent;
+}
+
+.sg-btn-cream:hover {
+  background: #fff9ef;
+}
+
+.sg-btn-outline-cream {
+  background: rgba(239, 230, 216, 0.08);
+  color: #efe6d8;
+  border: 1px solid rgba(239, 230, 216, 0.22);
+}
+
+.sg-btn-outline-cream:hover {
+  background: rgba(239, 230, 216, 0.16);
+}
+
+/* Quick-action tile strip */
+.sg-quick-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(239, 230, 216, 0.12);
+}
+
+.sg-quick-tile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid rgba(239, 230, 216, 0.12);
+  background: rgba(239, 230, 216, 0.05);
+  color: #efe6d8;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+.sg-quick-tile:hover {
+  background: rgba(239, 230, 216, 0.12);
+  border-color: rgba(185, 138, 85, 0.45);
+  transform: translateY(-1px);
+}
+
+.sg-quick-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: rgba(185, 138, 85, 0.2);
+  color: #e6be8a;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.sg-quick-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  display: block;
+}
+
+.sg-quick-hint {
+  font-size: 10.5px;
+  color: rgba(239, 230, 216, 0.56);
+  font-family: var(--font-mono);
+  display: block;
+}
+
+/* ---- 4-Column Bento Telemetry KPI Cards ---- */
+.sg-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.sg-kpi {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  color: var(--text);
+  box-shadow: var(--shadow-xs);
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.sg-kpi:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+.sg-kpi-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.sg-kpi-kicker {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--text-muted);
+}
+
+.sg-kpi-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sg-kpi-num {
+  font-size: clamp(21px, 2vw, 26px);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  color: var(--text);
+}
+
+.sg-kpi-sub {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  margin-top: 4px;
+}
+
+/* Mini stacked GST bar */
+.sg-stack-bar {
+  display: flex;
+  height: 7px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--bg-subtle);
+  gap: 1.5px;
+}
+
+.sg-gst-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.sg-gst-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sg-swatch {
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+/* ---- Ask Bar + Quick Prompts ---- */
+.sg-ask-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px 14px;
+  display: grid;
+  gap: 10px;
+  box-shadow: var(--shadow-xs);
+}
+
+.sg-ask-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sg-ask-row input {
+  flex: 1;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.sg-ask-row input::placeholder {
+  color: var(--text-muted);
+}
+
+.sg-prompt-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sg-prompt-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.sg-prompt-chip:hover {
+  background: var(--primary-soft);
+  color: var(--primary);
+  border-color: var(--primary);
+}
+
+/* ---- Main Analytics Split (Trend + Dark Telemetry Cockpit) ---- */
+.sg-main-split {
+  display: grid;
+  grid-template-columns: 1.55fr 0.9fr;
+  gap: 16px;
+  align-items: stretch;
+}
+
+.sg-trend-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.sg-stat-chip {
+  padding: 5px 10px;
+  border-radius: 9px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.sg-stat-chip strong {
+  font-family: var(--font-mono);
+  color: var(--text);
+  font-size: 12px;
+}
+
+/* Deep Espresso AI & OCR Telemetry Panel (cockpit style) */
+.sg-telemetry-card {
+  background: linear-gradient(165deg, #2e1816 0%, #21100e 100%);
+  color: #efe6d8;
+  border: 1px solid rgba(239, 230, 216, 0.14);
+  border-radius: 15px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  box-shadow: var(--shadow-sm);
+}
+
+.sg-tele-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.sg-tele-title {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(239, 230, 216, 0.72);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sg-tele-gauge-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(239, 230, 216, 0.05);
+  border: 1px solid rgba(239, 230, 216, 0.09);
+}
+
+.sg-tele-metrics {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.sg-tele-cell {
+  padding: 10px 11px;
+  border-radius: 10px;
+  background: rgba(239, 230, 216, 0.05);
+  border: 1px solid rgba(239, 230, 216, 0.08);
+}
+
+.sg-tele-cell span {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: rgba(239, 230, 216, 0.56);
+}
+
+.sg-tele-cell strong {
+  display: block;
+  margin-top: 3px;
+  font-family: var(--font-mono);
+  font-size: 14.5px;
+  font-weight: 600;
+  color: #efe6d8;
+}
+
+.sg-tele-meter {
+  display: grid;
+  gap: 6px;
+}
+
+.sg-tele-bar {
+  display: flex;
+  gap: 3px;
+  height: 7px;
+}
+
+.sg-tele-seg {
+  flex: 1;
+  border-radius: 2px;
+  background: rgba(239, 230, 216, 0.14);
+}
+
+.sg-tele-seg.on {
+  background: #b98a55;
+}
+
+.sg-tele-seg.primary {
+  background: #9c3f45;
+}
+
+.sg-tele-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 10px;
+  border-top: 1px solid rgba(239, 230, 216, 0.1);
+  font-size: 11.5px;
+  color: rgba(239, 230, 216, 0.65);
+}
+
+.sg-tele-foot button {
+  background: none;
+  border: none;
+  color: #e6be8a;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.sg-tele-foot button:hover {
+  text-decoration: underline;
+}
+
+/* ---- Lower Bento Trio ---- */
+.sg-trio-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.sg-deadline-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.sg-deadline-item:hover {
+  border-color: var(--primary);
+  background: var(--surface-hover);
+}
+
+.sg-deadline-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* ---- Confidence mini bar inside table ---- */
+.sg-conf-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.sg-conf-mini {
+  width: 34px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.sg-conf-mini > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.sg-kpi-grid > *,
+.sg-main-split > *,
+.sg-trio-grid > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* ---- Responsive ---- */
+@media (max-width: 1140px) {
+  .sg-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sg-main-split { grid-template-columns: 1fr; }
+  .sg-trio-grid { grid-template-columns: 1fr 1fr; }
+}
+
+@media (max-width: 760px) {
+  .sg-quick-strip,
+  .sg-kpi-grid,
+  .sg-trio-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sg-hero-band { padding: 16px; }
+  .sg-hero-top { gap: 12px; }
+}

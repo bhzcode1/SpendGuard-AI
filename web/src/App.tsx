@@ -18,7 +18,6 @@ import {
   Upload,
 } from "lucide-react";
 import { api, clearStoredTokens, daysUntil, formatMoney, tryRefresh } from "./api";
-import { HorizontalBreakdown, MonthlySpendChart } from "./components/Charts";
 import { ClerkBridge, ClerkUserMenu, type ClerkSessionState } from "./components/ClerkBridge";
 import { offlineStore } from "./offline";
 import type {
@@ -30,6 +29,7 @@ import type {
   User,
 } from "./types";
 import { AuthView } from "./views/AuthView";
+import { DashboardView } from "./views/DashboardView";
 import { IntelligenceView } from "./views/IntelligenceView";
 import { LandingView } from "./views/LandingView";
 import { ProductsView } from "./views/ProductsView";
@@ -432,149 +432,32 @@ export default function App({ clerkEnabled = false }: { clerkEnabled?: boolean }
 
         <main className="page-content">
           {page === "dashboard" && (
-            <div className="stack">
-              <div className="page-header">
-                <div>
-                  <h1>Good {new Date().getHours() < 12 ? "morning" : new Date().getHours() < 18 ? "afternoon" : "evening"}, {user.full_name.split(" ")[0]}</h1>
-                  <p>Here is your purchase vault, warranty coverage, and tax summary.</p>
-                </div>
-                <div style={{ display: "flex", gap: 10 }}>
-                  <button type="button" className="btn btn-secondary" onClick={() => navigate("intelligence")}>
-                    <Sparkles size={15} /> Ask AI
-                  </button>
-                  <button type="button" className="btn btn-primary" onClick={() => navigate("upload")}>
-                    <Upload size={15} /> Upload Receipt
-                  </button>
-                </div>
-              </div>
-
-              <div className="kpi-grid">
-                <div className="kpi-card">
-                  <div className="kpi-label">Total Recorded Spend</div>
-                  <div className="kpi-value">{formatMoney(analytics?.summary.total_spend ?? 0, currency)}</div>
-                  <div className="kpi-foot">{analytics?.summary.total_receipts ?? receipts.length} invoices stored</div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-label">GST / Tax Recorded</div>
-                  <div className="kpi-value">{formatMoney(analytics?.summary.total_tax ?? 0, currency)}</div>
-                  <div className="kpi-foot">From extracted invoices</div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-label">Active Warranties</div>
-                  <div className="kpi-value">{analytics?.summary.active_warranties ?? expiringWarranties.length}</div>
-                  <div className="kpi-foot">{analytics?.summary.expiring_warranties_30d ?? 0} expiring within 30 days</div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-label">Pending Review</div>
-                  <div className="kpi-value">{analytics?.summary.needs_review_count ?? reviewCount}</div>
-                  <div className="kpi-foot">{analytics?.summary.duplicate_count ?? 0} duplicate(s) flagged</div>
-                </div>
-              </div>
-
-              <form
-                className="ask-bar"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (quickAsk.trim()) navigate("intelligence");
-                }}
-              >
-                <Search size={17} color="var(--text-muted)" />
-                <input
-                  value={quickAsk}
-                  onChange={(e) => setQuickAsk(e.target.value)}
-                  placeholder="Ask: “Where did I buy my laptop?” or “How much on electronics this year?”"
-                />
-                <button type="submit" className="btn btn-primary btn-sm">Ask</button>
-              </form>
-
-              <div className="grid-asymmetric">
-                <div className="card">
-                  <div className="card-header">
-                    <span className="card-title">Monthly Spending Trend</span>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate("intelligence")}>Full analytics</button>
-                  </div>
-                  <MonthlySpendChart data={analytics?.monthly_trend || []} currency={currency} />
-                </div>
-
-                <div className="card">
-                  <div className="card-header">
-                    <span className="card-title">Top Categories</span>
-                  </div>
-                  <HorizontalBreakdown items={analytics?.by_category || []} currency={currency} labelKey="category" />
-                </div>
-              </div>
-
-              <div className="grid-2">
-                <div className="card">
-                  <div className="card-header">
-                    <span className="card-title">Recent Purchases</span>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate("receipts")}>View all</button>
-                  </div>
-                  {receipts.length === 0 ? (
-                    <div className="empty-state" style={{ padding: "24px 12px" }}>
-                      <p>No receipts yet. Upload a PDF, photo, or email invoice to get started.</p>
-                      <button type="button" className="btn btn-primary btn-sm" onClick={() => navigate("upload")}>Upload first receipt</button>
-                    </div>
-                  ) : (
-                    <div className="table-wrap">
-                      <table className="data-table">
-                        <tbody>
-                          {receipts.slice(0, 6).map((r) => (
-                            <tr key={r.id} onClick={() => openReceipt(r.id)}>
-                              <td>
-                                <div style={{ fontWeight: 600 }}>{r.merchant_name || r.original_filename}</div>
-                                <div className="card-sub">{r.purchase_date || "Undated"} · {r.category}</div>
-                              </td>
-                              <td>
-                                {r.is_duplicate ? <span className="badge badge-amber">Duplicate</span> : r.is_verified ? <span className="badge badge-green">Verified</span> : r.needs_review ? <span className="badge badge-amber">Review</span> : null}
-                              </td>
-                              <td className="tabular" style={{ textAlign: "right", fontWeight: 600 }}>
-                                {formatMoney(r.total_amount, r.currency)}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-
-                <div className="card">
-                  <div className="card-header">
-                    <span className="card-title">Upcoming Deadlines</span>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate("warranties")}>Manage</button>
-                  </div>
-                  {expiringWarranties.length === 0 && upcomingReturns.length === 0 ? (
-                    <div className="empty-state" style={{ padding: "24px 12px" }}>
-                      <p>No upcoming warranty expirations or return deadlines documented.</p>
-                    </div>
-                  ) : (
-                    <div className="stack" style={{ gap: 10 }}>
-                      {upcomingReturns.slice(0, 3).map((r) => (
-                        <div key={`ret-${r.id}`} onClick={() => openReceipt(r.id)} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", cursor: "pointer", padding: "8px 10px", border: "1px solid var(--border)", borderRadius: 8 }}>
-                          <div>
-                            <div style={{ fontWeight: 600, fontSize: 13 }}>{r.merchant_name || r.original_filename}</div>
-                            <div className="card-sub">Return deadline: {r.return_deadline}</div>
-                          </div>
-                          <span className="badge badge-amber">{daysUntil(r.return_deadline)}d left</span>
-                        </div>
-                      ))}
-                      {expiringWarranties.slice(0, 4).map((r) => (
-                        <div key={`war-${r.id}`} onClick={() => openReceipt(r.id)} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", cursor: "pointer", padding: "8px 10px", border: "1px solid var(--border)", borderRadius: 8 }}>
-                          <div>
-                            <div style={{ fontWeight: 600, fontSize: 13 }}>{r.merchant_name || r.original_filename}</div>
-                            <div className="card-sub">Warranty ends: {r.warranty_expiry}</div>
-                          </div>
-                          <span className={`badge ${(daysUntil(r.warranty_expiry) ?? 99) <= 30 ? "badge-amber" : "badge-green"}`}>
-                            {daysUntil(r.warranty_expiry)}d left
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
+            <DashboardView
+              user={user}
+              currency={currency}
+              online={online}
+              queuedCount={queuedCount}
+              analytics={analytics}
+              receipts={receipts}
+              products={products}
+              expiringWarranties={expiringWarranties}
+              upcomingReturns={upcomingReturns}
+              quickAsk={quickAsk}
+              onQuickAskChange={setQuickAsk}
+              onSubmitQuickAsk={(q) => {
+                setQuickAsk(q);
+                navigate("intelligence");
+              }}
+              onNavigate={navigate}
+              onOpenReceipt={openReceipt}
+              onExportCsv={() => api.downloadCsv().catch(() => notify("Export failed"))}
+              onFilterReview={() => {
+                setReviewOnly(true);
+                setDupOnly(false);
+                setGstOnly(false);
+                navigate("receipts");
+              }}
+            />
           )}
 
           {page === "upload" && (
