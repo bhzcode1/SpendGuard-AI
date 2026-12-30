@@ -14,7 +14,15 @@ import type {
   User,
 } from "./types";
 
-const BASE = "/api/v1";
+export function resolveApiBaseUrl(raw?: string): string {
+  const cleaned = (raw ?? "").trim().replace(/\/+$/, "");
+  if (!cleaned) return "/api/v1";
+  if (cleaned.endsWith("/api/v1")) return cleaned;
+  return `${cleaned}/api/v1`;
+}
+
+export const API_BASE_URL = resolveApiBaseUrl(import.meta.env.VITE_API_BASE_URL);
+const BASE = API_BASE_URL;
 
 // Keep short-lived access token strictly in memory (never in localStorage).
 // Long-lived refresh token lives inside an HttpOnly SameSite=Lax server cookie (`sg_refresh`).
