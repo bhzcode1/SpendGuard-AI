@@ -36,12 +36,20 @@ class Settings(BaseSettings):
     clerk_secret_key: str = ""
     clerk_authorized_parties: str = ""
 
-    # Database
+    # Database (tuned for Supabase PostgreSQL + PgBouncer pooler)
     database_url: str = "postgresql+asyncpg://spendguard:spendguard_dev_pw@localhost:5432/spendguard"
     db_pool_size: int = 10
     db_max_overflow: int = 20
+    db_pool_recycle: int = 300
+    db_pool_timeout: int = 30
+    db_ssl_mode: str = ""  # "", "require", or "disable" (auto-detected from URL/host when empty)
+    db_statement_cache_size: int | None = None  # Auto-set to 0 for Supabase PgBouncer (:6543)
 
-    # Optional Redis
+    # Cookie settings (use COOKIE_SAMESITE=none for cross-origin Cloudflare Pages -> Render)
+    cookie_samesite: Literal["lax", "strict", "none"] = "lax"
+    cookie_secure: bool | None = None
+
+    # Optional Redis (Upstash TLS `rediss://` supported)
     redis_url: str = ""
 
     # Storage (local disk or Cloudflare R2 / S3-compatible)
@@ -130,9 +138,32 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "CORS_ORIGINS must not contain wildcard '*' when credentials are enabled in staging/production."
                 )
+            if self.storage_backend == "s3" and (
+                not self.s3_bucket or not self.s3_access_key_id or not self.s3_secret_access_key
+            ):
+                raise ValueError(
+                    "S3_BUCKET, S3_ACCESS_KEY_ID, and S3_SECRET_ACCESS_KEY are required when STORAGE_BACKEND=s3 in staging/production."
+                )
+            if self.cookie_samesite == "none" and self.cookie_secure is False:
+                raise ValueError("COOKIE_SECURE cannot be false when COOKIE_SAMESITE=none.")
+        if (
+            self.environment == "production"
+            and self.llm_provider == "ollama"
+            and ("127.0.0.1" in self.ollama_base_url or "localhost" in self.ollama_base_url)
+        ):
+            raise ValueError(
+                "LLM_PROVIDER=ollama pointing to localhost is for local development only. "
+                "Set LLM_PROVIDER=none (or a cloud provider) in production."
+            )
         if self.environment == "production" and self.debug:
             raise ValueError("DEBUG must be false in production.")
         return self
+
+    def effective_cookie_secure(self, scheme: str = "http", forwarded_proto: str = "") -> bool:
+        if self.cookie_secure is not None:
+            return self.cookie_secure
+        is_https = scheme == "https" or forwarded_proto.split(",")[0].strip().lower() == "https"
+        return self.environment in ("staging", "production") or self.cookie_samesite == "none" or is_https
 
     @property
     def cors_origin_list(self) -> list[str]:

@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import hmac
 import logging
-import os
 import time
 from contextlib import asynccontextmanager, suppress
 
@@ -60,8 +59,9 @@ def _verify_metrics_access(
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
-    # Ensure storage directory exists
-    settings.storage_root.mkdir(parents=True, exist_ok=True)
+    # Ensure local storage directory exists only when using local disk backend
+    if settings.storage_backend == "local":
+        settings.storage_root.mkdir(parents=True, exist_ok=True)
     # In local SQLite/dev mode ensure tables exist; production uses Alembic migrations
     if settings.environment in ("development", "testing"):
         async with engine.begin() as conn:
@@ -130,11 +130,16 @@ def create_app() -> FastAPI:
 
     @app.get("/health/ready", tags=["health"])
     async def health_ready():
+        from app.middleware import get_redis_limiter
+        from app.storage import get_storage
+
         t0 = time.perf_counter()
         async with engine.connect() as conn:
             await conn.execute(text("SELECT 1"))
         db_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-        storage_ok = settings.storage_root.exists() and os.access(settings.storage_root, os.W_OK)
+        storage_ok = get_storage().check_health()
+        redis_lim = get_redis_limiter()
+        redis_status = "disabled" if redis_lim is None else ("ok" if await redis_lim.ping() else "unavailable")
         queue_depth = await _get_job_queue_depth()
         status = "ready" if storage_ok else "degraded"
         return {
@@ -143,6 +148,7 @@ def create_app() -> FastAPI:
             "db_latency_ms": db_ms,
             "storage": settings.storage_backend,
             "storage_writable": storage_ok,
+            "redis": redis_status,
             "job_queue": queue_depth,
         }
 

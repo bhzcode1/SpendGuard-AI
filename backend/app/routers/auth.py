@@ -69,12 +69,15 @@ REFRESH_COOKIE_NAME = "sg_refresh"
 
 def _set_refresh_cookie(response: Response, raw_token: str, request: Request) -> None:
     settings = get_settings()
-    secure = settings.environment in ("staging", "production") or request.url.scheme == "https"
+    secure = settings.effective_cookie_secure(
+        scheme=request.url.scheme,
+        forwarded_proto=request.headers.get("x-forwarded-proto", ""),
+    )
     response.set_cookie(
         key=REFRESH_COOKIE_NAME,
         value=raw_token,
         httponly=True,
-        samesite="lax",
+        samesite=settings.cookie_samesite,
         secure=secure,
         path=f"{settings.api_prefix}/auth",
         max_age=settings.refresh_token_expire_days * 86400,
@@ -83,7 +86,12 @@ def _set_refresh_cookie(response: Response, raw_token: str, request: Request) ->
 
 def _clear_refresh_cookie(response: Response) -> None:
     settings = get_settings()
-    response.delete_cookie(key=REFRESH_COOKIE_NAME, path=f"{settings.api_prefix}/auth")
+    response.delete_cookie(
+        key=REFRESH_COOKIE_NAME,
+        path=f"{settings.api_prefix}/auth",
+        samesite=settings.cookie_samesite,
+        secure=settings.effective_cookie_secure(),
+    )
 
 
 @router.post("/auth/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
