@@ -1,0 +1,143 @@
+# Render Blueprint — SpendGuard AI Cloud Backend & Background Worker
+# Target Architecture:
+#   - Frontend:  Cloudflare Pages (web/)
+#   - API:       Render Web Service (spendguard-api)
+#   - Worker:    Render Background Worker (spendguard-worker)
+#   - Database:  Supabase PostgreSQL (set DATABASE_URL via dashboard, SSL + PgBouncer auto-tuned)
+#   - Storage:   Cloudflare R2 (S3-compatible, set S3_* + STORAGE_ENCRYPTION_KEY via dashboard)
+#   - Redis:     Upstash Redis (optional, set REDIS_URL=rediss://... for distributed rate limiting)
+#   - Ollama:    Local development only (keep LLM_PROVIDER=none in cloud production)
+
+services:
+  - type: web
+    name: spendguard-api
+    runtime: docker
+    region: singapore
+    plan: starter
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    branch: main
+    autoDeploy: true
+    healthCheckPath: /health/ready
+    preDeployCommand: alembic upgrade head
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DEBUG
+        value: "false"
+      - key: LOG_FORMAT
+        value: json
+      - key: LOG_LEVEL
+        value: INFO
+      - key: UVICORN_WORKERS
+        value: "2"
+      - key: ENABLE_EMBEDDED_WORKER
+        value: "false"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: METRICS_TOKEN
+        generateValue: true
+      - key: AUTH_MODE
+        value: hybrid
+      - key: COOKIE_SAMESITE
+        value: none
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: CORS_ORIGINS
+        sync: false # e.g. https://spendguard-ai.pages.dev,https://app.yourdomain.com
+      - key: DATABASE_URL
+        sync: false # Supabase Pooler URL (postgres://...pooler.supabase.com:6543/postgres?sslmode=require&pgbouncer=true)
+      - key: DB_POOL_SIZE
+        value: "5"
+      - key: DB_MAX_OVERFLOW
+        value: "5"
+      - key: DB_POOL_RECYCLE
+        value: "300"
+      - key: REDIS_URL
+        sync: false # Optional Upstash rediss:// URL
+      - key: STORAGE_BACKEND
+        value: s3
+      - key: STORAGE_ENCRYPTION_KEY
+        sync: false # Fernet key: python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+      - key: S3_ENDPOINT_URL
+        sync: false # https://<CLOUDFLARE_ACCOUNT_ID>.r2.cloudflarestorage.com
+      - key: S3_BUCKET
+        sync: false # e.g. spendguard-receipts-prod
+      - key: S3_REGION
+        value: auto
+      - key: S3_KEY_PREFIX
+        value: receipts
+      - key: S3_SSE
+        value: AES256
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: CLERK_ISSUER
+        sync: false # Optional Clerk Frontend API URL
+      - key: CLERK_SECRET_KEY
+        sync: false # Optional Clerk Backend secret key
+      - key: CLERK_AUTHORIZED_PARTIES
+        sync: false # Optional comma-separated allowed origins
+      - key: LLM_PROVIDER
+        value: none # Ollama is local dev only; optionally set openai_compatible or gemini
+      - key: OCR_ENABLED
+        value: "true"
+
+  - type: worker
+    name: spendguard-worker
+    runtime: docker
+    region: singapore
+    plan: starter
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerCommand: python -m app.worker
+    branch: main
+    autoDeploy: true
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DEBUG
+        value: "false"
+      - key: LOG_FORMAT
+        value: json
+      - key: LOG_LEVEL
+        value: INFO
+      - key: WORKER_CONCURRENCY
+        value: "2"
+      - key: WORKER_POLL_INTERVAL_SECONDS
+        value: "1.5"
+      - key: WORKER_SHUTDOWN_GRACE_SECONDS
+        value: "15"
+      - key: SECRET_KEY
+        sync: false # Must match spendguard-api SECRET_KEY
+      - key: DATABASE_URL
+        sync: false # Same Supabase DATABASE_URL as spendguard-api
+      - key: DB_POOL_SIZE
+        value: "3"
+      - key: DB_MAX_OVERFLOW
+        value: "3"
+      - key: DB_POOL_RECYCLE
+        value: "300"
+      - key: STORAGE_BACKEND
+        value: s3
+      - key: STORAGE_ENCRYPTION_KEY
+        sync: false # Same Fernet key as spendguard-api
+      - key: S3_ENDPOINT_URL
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_REGION
+        value: auto
+      - key: S3_KEY_PREFIX
+        value: receipts
+      - key: S3_SSE
+        value: AES256
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: LLM_PROVIDER
+        value: none
+      - key: OCR_ENABLED
+        value: "true"
