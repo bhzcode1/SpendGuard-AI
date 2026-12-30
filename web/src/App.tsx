@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { api, clearStoredTokens, daysUntil, formatMoney, tryRefresh } from "./api";
 import { HorizontalBreakdown, MonthlySpendChart } from "./components/Charts";
+import { ClerkBridge, ClerkUserMenu, type ClerkSessionState } from "./components/ClerkBridge";
 import { offlineStore } from "./offline";
 import type {
   AnalyticsData,
@@ -47,10 +48,11 @@ type Page =
   | "notifications"
   | "settings";
 
-export default function App() {
+export default function App({ clerkEnabled = false }: { clerkEnabled?: boolean }) {
   const [user, setUser] = useState<User | null>(null);
   const [booting, setBooting] = useState(true);
   const [authScreen, setAuthScreen] = useState<"landing" | "login" | "register">("landing");
+  const [clerkState, setClerkState] = useState<ClerkSessionState | null>(null);
   const [page, setPage] = useState<Page>("dashboard");
   const [selectedReceiptId, setSelectedReceiptId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -170,8 +172,32 @@ export default function App() {
     };
   }, [syncNow]);
 
-  // Restore existing session cleanly via HttpOnly refresh cookie on boot
+  const handleClerkState = useCallback((state: ClerkSessionState) => {
+    setClerkState(state);
+  }, []);
+
+  // Restore existing session cleanly via Clerk (if enabled) or HttpOnly refresh cookie
   useEffect(() => {
+    if (clerkEnabled) {
+      if (!clerkState || !clerkState.loaded) return;
+      if (!clerkState.signedIn) {
+        setUser(null);
+        setBooting(false);
+        return;
+      }
+      (async () => {
+        try {
+          const me = await api.me();
+          setUser(me);
+        } catch {
+          setUser(null);
+        } finally {
+          setBooting(false);
+        }
+      })();
+      return;
+    }
+
     (async () => {
       try {
         const refreshed = await tryRefresh();
@@ -184,17 +210,25 @@ export default function App() {
       }
       setBooting(false);
     })();
-  }, []);
+  }, [clerkEnabled, clerkState?.loaded, clerkState?.signedIn]);
 
   useEffect(() => {
     if (user) loadAll();
   }, [user, loadAll]);
 
   async function logout() {
-    try {
-      await api.logout();
-    } catch {
-      // ignore network error on logout
+    if (clerkEnabled && clerkState?.signedIn) {
+      try {
+        await clerkState.signOut();
+      } catch {
+        // ignore sign-out error
+      }
+    } else {
+      try {
+        await api.logout();
+      } catch {
+        // ignore network error on logout
+      }
     }
     clearStoredTokens();
     await offlineStore.clearAll();
@@ -214,31 +248,55 @@ export default function App() {
     setSidebarOpen(false);
   }
 
+  const bridgeEl = clerkEnabled ? <ClerkBridge onState={handleClerkState} /> : null;
+
   if (booting) {
     return (
-      <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", color: "var(--text-secondary)" }}>
-        Loading SpendGuard AI...
-      </div>
+      <>
+        {bridgeEl}
+        <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", color: "var(--text-secondary)" }}>
+          Loading SpendGuard AI...
+        </div>
+      </>
     );
   }
 
   if (!user) {
+    if (clerkEnabled && clerkState) {
+      return (
+        <>
+          {bridgeEl}
+          <LandingView
+            theme={theme}
+            onToggleTheme={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
+            onSignIn={() => clerkState.openSignIn()}
+            onGetStarted={() => clerkState.openSignUp()}
+          />
+        </>
+      );
+    }
     if (authScreen === "landing") {
       return (
-        <LandingView
-          theme={theme}
-          onToggleTheme={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
-          onSignIn={() => setAuthScreen("login")}
-          onGetStarted={() => setAuthScreen("register")}
-        />
+        <>
+          {bridgeEl}
+          <LandingView
+            theme={theme}
+            onToggleTheme={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
+            onSignIn={() => setAuthScreen("login")}
+            onGetStarted={() => setAuthScreen("register")}
+          />
+        </>
       );
     }
     return (
-      <AuthView
-        initialMode={authScreen}
-        onBack={() => setAuthScreen("landing")}
-        onAuth={(u) => setUser(u)}
-      />
+      <>
+        {bridgeEl}
+        <AuthView
+          initialMode={authScreen}
+          onBack={() => setAuthScreen("landing")}
+          onAuth={(u) => setUser(u)}
+        />
+      </>
     );
   }
 
@@ -286,7 +344,9 @@ export default function App() {
   };
 
   return (
-    <div className="app-shell">
+    <>
+      {bridgeEl}
+      <div className="app-shell">
       <aside className={`sidebar ${sidebarOpen ? "open" : ""}`}>
         <div className="sidebar-brand">
           <div className="brand-mark" style={{ width: 28, height: 28, borderRadius: 7 }}>
@@ -330,7 +390,11 @@ export default function App() {
 
         <div className="sidebar-footer">
           <div className="user-chip">
-            <div className="user-avatar">{(user.full_name || user.email)[0].toUpperCase()}</div>
+            {clerkEnabled && clerkState?.signedIn ? (
+              <ClerkUserMenu />
+            ) : (
+              <div className="user-avatar">{(user.full_name || user.email)[0].toUpperCase()}</div>
+            )}
             <div className="user-meta">
               <div className="user-name">{user.full_name}</div>
               <div className="user-email">{user.email}</div>
@@ -758,6 +822,7 @@ export default function App() {
       </div>
 
       {toast && <div className="toast" role="status">{toast}</div>}
-    </div>
+      </div>
+    </>
   );
 }

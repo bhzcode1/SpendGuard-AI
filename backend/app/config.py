@@ -23,11 +23,18 @@ class Settings(BaseSettings):
     debug: bool = False
     api_prefix: str = "/api/v1"
 
-    # Security
+    # Security & Authentication
+    auth_mode: Literal["local", "hybrid", "clerk"] = "hybrid"
     secret_key: str = "dev-only-insecure-secret-key-replace-in-production-32bytes"
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 15
     refresh_token_expire_days: int = 30
+
+    # Optional Clerk Authentication (RS256 JWKS verification)
+    clerk_issuer: str = ""
+    clerk_jwks_url: str = ""
+    clerk_secret_key: str = ""
+    clerk_authorized_parties: str = ""
 
     # Database
     database_url: str = "postgresql+asyncpg://spendguard:spendguard_dev_pw@localhost:5432/spendguard"
@@ -135,6 +142,22 @@ class Settings(BaseSettings):
     @property
     def is_postgres(self) -> bool:
         return self.database_url.startswith("postgresql")
+
+    @property
+    def effective_clerk_jwks_url(self) -> str:
+        if self.clerk_jwks_url.strip():
+            return self.clerk_jwks_url.strip()
+        if self.clerk_issuer.strip():
+            return f"{self.clerk_issuer.strip().rstrip('/')}/.well-known/jwks.json"
+        return ""
+
+    @property
+    def clerk_enabled(self) -> bool:
+        return bool(self.effective_clerk_jwks_url)
+
+    @property
+    def clerk_azp_list(self) -> list[str]:
+        return [p.strip() for p in self.clerk_authorized_parties.split(",") if p.strip()]
 
 
 @lru_cache(maxsize=1)

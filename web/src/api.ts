@@ -19,6 +19,22 @@ const BASE = "/api/v1";
 // Keep short-lived access token strictly in memory (never in localStorage).
 // Long-lived refresh token lives inside an HttpOnly SameSite=Lax server cookie (`sg_refresh`).
 let memoryAccessToken: string | null = null;
+let externalTokenGetter: (() => Promise<string | null>) | null = null;
+
+export function setExternalTokenGetter(getter: (() => Promise<string | null>) | null) {
+  externalTokenGetter = getter;
+}
+
+export async function resolveAccessToken(): Promise<string | null> {
+  if (externalTokenGetter) {
+    try {
+      return await externalTokenGetter();
+    } catch {
+      return null;
+    }
+  }
+  return memoryAccessToken;
+}
 
 // Clean up any legacy tokens written by earlier builds
 try {
@@ -53,6 +69,7 @@ export function clearStoredTokens() {
 let refreshPromise: Promise<boolean> | null = null;
 
 export async function tryRefresh(): Promise<boolean> {
+  if (externalTokenGetter) return false;
   if (refreshPromise) return refreshPromise;
   refreshPromise = (async () => {
     try {
@@ -80,7 +97,8 @@ export async function tryRefresh(): Promise<boolean> {
 
 async function request<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
   const headers = new Headers(init.headers || {});
-  if (memoryAccessToken) headers.set("Authorization", `Bearer ${memoryAccessToken}`);
+  const token = await resolveAccessToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
   if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
@@ -89,7 +107,7 @@ async function request<T>(path: string, init: RequestInit = {}, retry = true): P
     headers,
     credentials: "include",
   });
-  if (resp.status === 401 && retry && !path.startsWith("/auth/")) {
+  if (resp.status === 401 && retry && !externalTokenGetter && !path.startsWith("/auth/")) {
     const refreshed = await tryRefresh();
     if (refreshed) return request<T>(path, init, false);
   }
@@ -153,18 +171,20 @@ export const api = {
   reprocessReceipt: (id: string) => request<ReceiptDetail>(`/receipts/${id}/reprocess`, { method: "POST" }),
   deleteReceipt: (id: string) => request<void>(`/receipts/${id}`, { method: "DELETE" }),
   fetchReceiptBlobUrl: async (id: string, inline = true): Promise<string> => {
+    const token = await resolveAccessToken();
     const resp = await fetch(`${BASE}/receipts/${id}/file?inline=${inline}`, {
       credentials: "include",
-      headers: memoryAccessToken ? { Authorization: `Bearer ${memoryAccessToken}` } : {},
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!resp.ok) throw new Error("Unable to fetch original document");
     const blob = await resp.blob();
     return URL.createObjectURL(blob);
   },
   downloadCsv: async () => {
+    const token = await resolveAccessToken();
     const resp = await fetch(`${BASE}/receipts/export/csv`, {
       credentials: "include",
-      headers: memoryAccessToken ? { Authorization: `Bearer ${memoryAccessToken}` } : {},
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!resp.ok) throw new Error("Export failed");
     const blob = await resp.blob();
