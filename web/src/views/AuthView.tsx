@@ -56,25 +56,25 @@ export function AuthView({
           </p>
           <div className="auth-feature-list">
             <div className="auth-feature-item">
-              <CheckCircle2 size={16} color="#58c7aa" />
+              <CheckCircle2 size={16} color="#b98a55" />
               <span>Indian GSTIN mod-36 validation &amp; CGST/SGST/IGST breakdown</span>
             </div>
             <div className="auth-feature-item">
-              <CheckCircle2 size={16} color="#58c7aa" />
+              <CheckCircle2 size={16} color="#b98a55" />
               <span>Product lifecycle timelines, repair ledgers &amp; claim packets</span>
             </div>
             <div className="auth-feature-item">
-              <CheckCircle2 size={16} color="#58c7aa" />
+              <CheckCircle2 size={16} color="#b98a55" />
               <span>SQL-first purchase intelligence — instant answers, zero hallucinations</span>
             </div>
             <div className="auth-feature-item">
-              <CheckCircle2 size={16} color="#58c7aa" />
+              <CheckCircle2 size={16} color="#b98a55" />
               <span>Offline-first sync with explicit conflict resolution</span>
             </div>
           </div>
         </div>
 
-        <div style={{ fontSize: 12, color: "#8ba89f" }}>
+        <div style={{ fontSize: 12, color: "#b5a594" }}>
           Private by design · Original invoices encrypted &amp; tenant-isolated
         </div>
       </div>
