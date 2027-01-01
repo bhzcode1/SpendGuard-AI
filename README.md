@@ -1,4 +1,4 @@
-# SpendGuard AI
+# Spendly (formerly SpendGuard AI)
 
 **Production-grade, offline-first Personal Purchase Intelligence & Product Lifecycle Platform.**
 
