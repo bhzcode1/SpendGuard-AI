@@ -89,6 +89,7 @@ jobs:
         with:
           context: ./backend
           push: false
+          load: true
           tags: spendguard-ai-api:ci
           cache-from: type=gha,scope=backend
           cache-to: type=gha,mode=max,scope=backend
